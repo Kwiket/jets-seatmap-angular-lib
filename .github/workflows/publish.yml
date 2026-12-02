@@ -41,16 +41,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: '22'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           cache: npm
-
-      - name: Upgrade npm to 11.5.1 (required by Trusted Publishing)
-        # Pin to an exact version instead of @latest for reproducible builds
-        # and to satisfy Scorecard Pinned-Dependencies.
-        run: |
-          npm install -g npm@11.5.1
-          npm --version
 
       - name: Verify package.json version matches release tag
         run: |
@@ -99,7 +92,8 @@ jobs:
       - name: Publish to npm with provenance
         # --provenance mirrors publishConfig.provenance to defend against
         # divergent local .npmrc settings; --access public makes the scoped
-        # package public explicitly. npm CLI (>= 11.5.1) picks up OIDC from
-        # ACTIONS_ID_TOKEN_REQUEST_TOKEN / _URL env vars automatically.
+        # package public explicitly. npm CLI (>= 11.5.1, bundled with Node 24)
+        # picks up OIDC from ACTIONS_ID_TOKEN_REQUEST_TOKEN / _URL env vars
+        # automatically.
         run: npm publish --provenance --access public
         working-directory: dist/seatmap-lib
