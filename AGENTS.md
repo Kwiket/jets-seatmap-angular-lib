@@ -4,6 +4,12 @@
 
 If you have files as input, read them first.
 
+## 0.1 Docs and changelog
+
+- Start with [`docs/README.md`](docs/README.md): a map of all docs.
+- How to contribute: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
+- Every PR adds one entry to [`docs/changelog/`](docs/changelog/README.md), following its README. Short, no filler.
+
 ## 1. Think before coding
 
 Don't assume. Don't hide confusion. Surface tradeoffs.

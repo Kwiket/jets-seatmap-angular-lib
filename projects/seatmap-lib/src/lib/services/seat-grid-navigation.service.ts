@@ -6,8 +6,7 @@
  * `role="gridcell"` for screen-reader grid structure but are NEVER an
  * arrow-key focus target — otherwise the focus ring renders around blank
  * space between seats. This is a deliberate, pragmatic departure from the
- * strict APG "Layout Grid" pattern (which makes every cell focusable); see
- * docs/wcag/PLAN.md Decisions log.
+ * strict APG "Layout Grid" pattern (which makes every cell focusable).
  *
  *   - Arrow keys move focus to the next/nearest SEAT in the axis, skipping
  *     spacer cells (and seatless separator rows for vertical moves).

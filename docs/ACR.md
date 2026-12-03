@@ -1,9 +1,9 @@
-# Accessibility Conformance Report — `@kwiket/jets-seatmap-angular-lib`
+# Accessibility Conformance Report — `@seatmaps.com/angular-lib`
 
 **Standard:** WCAG 2.2, Level A and AA (Level AAA out of scope).
 **Date:** 2026-06-05.
 **Scope:** the `JetsSeatMapComponent` widget shipped from
-`@kwiket/jets-seatmap-angular-lib` (selector `sm-jets-seat-map`), its
+`@seatmaps.com/angular-lib` (selector `sm-jets-seat-map`), its
 sub-components (`JetsDeck`, `JetsRow`, `JetsSeat`, `JetsTooltip`,
 `JetsTooltipView`, `JetsDeckSelector`, `JetsSeatListComponent`, the
 decorative chrome — `JetsPlaneBody`, `JetsWing`, `JetsNose`, `JetsTail`,
@@ -283,5 +283,3 @@ A custom `JetsNotInit` (the loading state) SHOULD:
   [https://www.w3.org/WAI/ARIA/apg/patterns/grid/](https://www.w3.org/WAI/ARIA/apg/patterns/grid/).
 - ITI / Section 508 VPAT 2.5 Rev WCAG template — column structure
   borrowed for the matrix above.
-- Implementation roadmap and per-commit decisions —
-  [`docs/wcag/PLAN.md`](./wcag/PLAN.md).
