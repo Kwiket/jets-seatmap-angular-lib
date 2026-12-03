@@ -79,6 +79,12 @@ jobs:
     # would fail at the auth step. Skip — dep bumps don't touch the API
     # contract, and e2e re-runs on push to main after the bump is merged.
     if: github.actor != 'dependabot[bot]'
+    # All e2e runs share one rate-limited sandbox API, so only one e2e job runs
+    # at a time in the whole repo. The others wait in a queue.
+    concurrency:
+      group: e2e-sandbox-api
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
