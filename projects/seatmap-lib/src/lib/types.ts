@@ -144,9 +144,9 @@ export type TScaleType = 'zoom' | 'scale';
 
 // ─── WCAG 2.2 AA opt-in feature flags ─────────────────────────────────────────
 /**
- * Per-feature toggles for the WCAG 2.2 AA refit (waves A–G in
- * `docs/wcag/PLAN.md`). All flags default `false` so an `IConfig` without
- * `wcag.*` renders and behaves exactly like the pre-WCAG library.
+ * Per-feature toggles for the WCAG 2.2 AA refit. All flags default `false`
+ * so an `IConfig` without `wcag.*` renders and behaves exactly like the
+ * pre-WCAG library.
  *
  * The library exposes a `getWcagFlags(config)` helper that applies the
  * `enabled` shortcut and returns a fully-resolved `Required<IWcagConfig>`
@@ -162,7 +162,7 @@ export interface IWcagConfig {
    * Use the AA-contrast palette (`WCAG_COLOR_THEME`) as the base for
    * `config.colorTheme` merging instead of the historical `LEGACY_COLOR_THEME`.
    * Touches `seatLabelColor`, the seat status fills, and the disabled-seat
-   * grey — see `docs/wcag/PLAN.md` Wave B commit 4 for the contrast pairs.
+   * grey — see the contrast table above `WCAG_COLOR_THEME` in `constants.ts`.
    * Default `false`.
    */
   defaultColorTheme?: boolean;

@@ -162,6 +162,7 @@ If you prefer `NgModule`-style consumption, `JetsSeatMapModule` is also exported
   - [Advanced: Overriding Components](#advanced-overriding-components)
   - [Testing](#testing)
   - [Continuous integration](#continuous-integration)
+  - [Contributing](#contributing)
 
 The `flight` and `config` inputs are required.
 
@@ -884,3 +885,9 @@ Supply-chain and code-quality checks:
 - `.github/dependabot.yml` — weekly dependency-update PRs for npm and GitHub Actions.
 
 Secret Scanning and Dependabot security alerts are enabled by GitHub automatically for public repositories.
+
+&nbsp;
+
+## Contributing
+
+See [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md). All docs are listed in [`docs/README.md`](docs/README.md).
