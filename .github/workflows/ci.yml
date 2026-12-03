@@ -68,9 +68,7 @@ jobs:
 
   e2e:
     name: Playwright e2e
-    # Playwright 1.60 cannot install browsers on Ubuntu 26.04 (the current
-    # ubuntu-latest). Go back to ubuntu-latest after the Playwright upgrade.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     # One worker plus a pause per test makes the suite slower than it used to be.
     timeout-minutes: 45
     needs: test
