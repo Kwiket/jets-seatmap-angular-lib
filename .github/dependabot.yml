@@ -10,7 +10,7 @@ updates:
     groups:
       angular:
         patterns:
-          - "@angular/*"
+          - '@angular/*'
           - ng-packagr
       dev-tooling:
         patterns:
@@ -22,7 +22,20 @@ updates:
       # @angular/build 21.x requires typescript <6.0 — block TS major bumps
       # until Angular publishes a release that supports TypeScript 6.x.
       - dependency-name: typescript
-        update-types: ["version-update:semver-major"]
+        update-types: ['version-update:semver-major']
+      # Angular 22 needs TypeScript 6 and new library peer dependencies.
+      # Remove with the Angular 22 upgrade.
+      - dependency-name: '@angular/*'
+        update-types: ['version-update:semver-major']
+      # ng-packagr majors follow Angular majors. Remove with the Angular 22 upgrade.
+      - dependency-name: ng-packagr
+        update-types: ['version-update:semver-major']
+      # @angular/build 21.x supports vitest 4 only. Remove with the Angular 22 upgrade.
+      - dependency-name: vitest
+        update-types: ['version-update:semver-major']
+      # jsdom 30+ needs Node 22.22.2+ or 24.15+. Remove when the minimum Node is raised.
+      - dependency-name: jsdom
+        update-types: ['version-update:semver-major']
     labels:
       - dependencies
 
@@ -33,6 +46,13 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # v7 changes the publish workflows, which CI cannot run.
+      # Remove at a release where the publish workflows can be checked.
+      - dependency-name: actions/checkout
+        update-types: ['version-update:semver-major']
+      - dependency-name: actions/setup-node
+        update-types: ['version-update:semver-major']
     labels:
       - dependencies
       - github-actions
