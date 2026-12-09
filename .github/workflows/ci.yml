@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, demo, release]
+    branches: [main, demo, release, parity]
   pull_request:
-    branches: [main, demo, release]
+    branches: [main, demo, release, parity]
   # Manual run to try other e2e load settings (sandbox API is rate-limited).
   workflow_dispatch:
     inputs:
