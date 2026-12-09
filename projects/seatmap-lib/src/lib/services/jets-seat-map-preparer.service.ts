@@ -66,12 +66,23 @@ function genFeatureId(): string {
   return '_' + Math.random().toString(36).substring(2, 9);
 }
 
+/**
+ * Rows in seat order, like React (sorted by `topOffset`). A deck where any row has no
+ * numeric `topOffset` keeps the API order. Returns a copy; the API response is not changed.
+ */
+function sortRowsByTopOffset(deck: IApiDeck): IApiDeck {
+  const rows = deck.rows;
+  if (!rows?.length || !rows.every(row => typeof row.topOffset === 'number')) return deck;
+  return { ...deck, rows: [...rows].sort((a, b) => a.topOffset! - b.topOffset!) };
+}
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapPreparerService {
   prepareContent(apiResponse: IApiSeatmapResponse, config: IConfig): IDeckData[] {
     // Resolve decks from either format
-    const decks = apiResponse.decks ?? apiResponse.seatDetails?.decks ?? [];
-    if (!decks.length) return [];
+    const apiDecks = apiResponse.decks ?? apiResponse.seatDetails?.decks ?? [];
+    if (!apiDecks.length) return [];
+    const decks = apiDecks.map(sortRowsByTopOffset);
 
     const cabin = apiResponse.cabin ?? {};
     const cabinsByClass = apiResponse.cabinsByClass ?? {};
