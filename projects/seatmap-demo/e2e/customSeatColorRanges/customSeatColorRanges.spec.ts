@@ -102,7 +102,7 @@ test.describe('customSeatColorRanges', () => {
     await applyConfigAndReady(
       page,
       { colorTheme: { customSeatColorRanges: [{ range: [1, 10], color: '#abcdef' }] } },
-      { availability: [] }
+      { availability: [{ label: '*' }] }
     );
     const hits = await page.evaluate(() => {
       const seats = Array.from(document.querySelectorAll('.jets-seat--available')) as HTMLElement[];
