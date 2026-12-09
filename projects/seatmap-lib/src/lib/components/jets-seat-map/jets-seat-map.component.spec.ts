@@ -213,19 +213,16 @@ describe('JetsSeatMapComponent', () => {
       expect(noData).toBeTruthy();
     });
 
-    it('should show error message on API failure', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 500,
-        message: 'Server Error',
-      });
+    it('should show only the no-data view on API failure, without the error text (React parity)', async () => {
+      mockService.getSeatMapData.mockRejectedValue(new Error('postData: 500 - Server Error'));
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(component.error).toBeTruthy();
-      expect(component.error).toContain('500');
-      const errorEl = fixture.nativeElement.querySelector('.jets-seat-map__error');
-      expect(errorEl).toBeTruthy();
+      expect(component.error).toBe('postData: 500 - Server Error');
+      expect(fixture.nativeElement.querySelector('sm-jets-no-data')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.jets-seat-map__error')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('Server Error');
     });
 
     it('should not render if flight has no id', async () => {
@@ -345,7 +342,7 @@ describe('JetsSeatMapComponent', () => {
     });
 
     it('should emit loadError on API failure', async () => {
-      mockService.getSeatMapData.mockRejectedValue({ status: 403, message: 'Forbidden' });
+      mockService.getSeatMapData.mockRejectedValue(new Error('getData: 403 - Forbidden'));
 
       const spy = vi.fn();
       component.loadError.subscribe(spy);
@@ -1571,15 +1568,9 @@ describe('JetsSeatMapComponent', () => {
     });
 
     it('should emit seatMapInited with error payload when load fails (React parity)', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 400,
-        error: {
-          statusCode: 400,
-          message: 'arrival must be shorter than or equal to 3 characters',
-          error: 'Bad Request',
-        },
-        message: 'Http failure response',
-      });
+      mockService.getSeatMapData.mockRejectedValue(
+        new Error('postData: 400 - arrival must be shorter than or equal to 3 characters')
+      );
       const spy = vi.fn();
       component.seatMapInited.subscribe(spy);
 
@@ -1600,8 +1591,8 @@ describe('JetsSeatMapComponent', () => {
       expect(payload.currentDeckIndex).toBeUndefined();
     });
 
-    it('should fall back to err.message when API body has no message', async () => {
-      mockService.getSeatMapData.mockRejectedValue({ status: 500, message: 'oops' });
+    it('should pass the login error text as is (React parity)', async () => {
+      mockService.getSeatMapData.mockRejectedValue(new Error('Unable to authenticate'));
       const spy = vi.fn();
       component.seatMapInited.subscribe(spy);
 
@@ -1611,14 +1602,13 @@ describe('JetsSeatMapComponent', () => {
       await new Promise(r => setTimeout(r, 0));
 
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0][0].error).toBe('postData: 500 - oops');
+      expect(spy.mock.calls[0][0].error).toBe('Unable to authenticate');
     });
 
     it('should still emit loadError on API failure (backwards compatibility)', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 400,
-        error: { message: 'arrival must be shorter than or equal to 3 characters' },
-      });
+      mockService.getSeatMapData.mockRejectedValue(
+        new Error('postData: 400 - arrival must be shorter than or equal to 3 characters')
+      );
       const spy = vi.fn();
       component.loadError.subscribe(spy);
 
@@ -1642,8 +1632,8 @@ describe('JetsSeatMapComponent', () => {
       await new Promise(r => setTimeout(r, 0));
 
       expect(spy).toHaveBeenCalledTimes(1);
-      // No status → '?'; falls back to err.message
-      expect(spy.mock.calls[0][0].error).toBe('postData: ? - boom');
+      // React parity: plain err.message, no `postData: ? -` prefix
+      expect(spy.mock.calls[0][0].error).toBe('boom');
     });
 
     it('should propagate DOM event in tooltipRequested payload', async () => {

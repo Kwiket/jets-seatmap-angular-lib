@@ -1,9 +1,13 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { DEFAULT_AUTHORIZATION_SCHEME } from '../constants';
 
 const JWT_TOKEN_KEY = 'jetsJwtToken';
 const TOKEN_EXPIRATION_BUFFER_MS = 300000; // 5 minutes
+// Same texts as the React lib (common/localStorage.js)
+const ERROR_SAVE_DATA_MESSAGE = 'Error saving data to local storage. Message:';
+const ERROR_LOAD_DATA_MESSAGE = 'Error getting data from local storage. Message:';
 
 interface IStoredToken {
   value: string;
@@ -14,18 +18,33 @@ interface IStoredToken {
 export class SeatmapAuthService {
   constructor(private http: HttpClient) {}
 
-  async getToken(apiUrl: string, apiAppId: string, apiKey: string): Promise<string> {
+  async getToken(
+    apiUrl: string,
+    apiAppId: string,
+    apiKey: string,
+    scheme: string = DEFAULT_AUTHORIZATION_SCHEME
+  ): Promise<string> {
     const stored = this._getStoredToken(apiUrl, apiAppId);
     if (stored) return stored;
 
     const resolvedKey = typeof apiKey === 'function' ? (apiKey as () => string)() : apiKey;
-    const headers = new HttpHeaders({ Authorization: `Bearer ${resolvedKey}` });
-    const response = await firstValueFrom(
-      this.http.get<{ accessToken: string }>(`${apiUrl}/auth?appId=${apiAppId}`, { headers })
-    );
+    const headers = new HttpHeaders({ Authorization: `${scheme} ${resolvedKey}` });
+    let response: { accessToken: string } | null;
+    try {
+      response = await firstValueFrom(
+        this.http.get<{ accessToken: string }>(`${apiUrl}/auth?appId=${apiAppId}`, { headers })
+      );
+    } catch (err) {
+      // Same text as the React lib: `getData: <status> - <API message>`.
+      // No API message (no answer, non-JSON body): the HTTP client text instead.
+      if (err instanceof HttpErrorResponse) {
+        throw new Error(`getData: ${err.status} - ${err.error?.message ?? err.message}`);
+      }
+      throw err;
+    }
 
     if (!response?.accessToken) {
-      throw new Error('Failed to obtain access token from seatmaps API');
+      throw new Error('Unable to authenticate');
     }
 
     this._saveToken(apiUrl, apiAppId, response.accessToken);
@@ -43,7 +62,8 @@ export class SeatmapAuthService {
         return null;
       }
       return stored.value;
-    } catch {
+    } catch (err) {
+      console.log(ERROR_LOAD_DATA_MESSAGE, err);
       return null;
     }
   }
@@ -52,12 +72,19 @@ export class SeatmapAuthService {
     try {
       const { exp } = this._parseJwt(token);
       const expiresAt = exp * 1000 - TOKEN_EXPIRATION_BUFFER_MS;
-      const stored: IStoredToken = { value: token, expiresAt };
-      localStorage.setItem(this._storageKey(apiUrl, apiAppId), JSON.stringify(stored));
+      this._writeToken(apiUrl, apiAppId, { value: token, expiresAt });
     } catch {
       // If JWT parsing fails, store with 1h TTL fallback
-      const stored: IStoredToken = { value: token, expiresAt: Date.now() + 3600000 };
+      this._writeToken(apiUrl, apiAppId, { value: token, expiresAt: Date.now() + 3600000 });
+    }
+  }
+
+  // Storage can throw (private mode, full storage): log like the React lib, the map still loads.
+  private _writeToken(apiUrl: string, apiAppId: string, stored: IStoredToken): void {
+    try {
       localStorage.setItem(this._storageKey(apiUrl, apiAppId), JSON.stringify(stored));
+    } catch (err) {
+      console.log(ERROR_SAVE_DATA_MESSAGE, err);
     }
   }
 
@@ -78,6 +105,10 @@ export class SeatmapAuthService {
   }
 
   clearToken(apiUrl: string, apiAppId: string): void {
-    localStorage.removeItem(this._storageKey(apiUrl, apiAppId));
+    try {
+      localStorage.removeItem(this._storageKey(apiUrl, apiAppId));
+    } catch (err) {
+      console.log(ERROR_LOAD_DATA_MESSAGE, err);
+    }
   }
 }

@@ -1190,13 +1190,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       }
     } catch (err: any) {
       if (this._flightId !== flightId) return;
-      // React parity: `postData: {status} - {message}` — see jets-seatmap React lib.
-      // Prefer the API body message (HttpErrorResponse.error.message) over the
-      // generic transport message ('Http failure response …') so callers see
-      // the actual validation failure surfaced by the backend.
-      const status = err?.status ?? '?';
-      const message = err?.error?.message ?? err?.message ?? '';
-      const msg = `postData: ${status} - ${message}`;
+      // React parity: the error text is the error message, like React `err.message`.
+      // The API service builds `postData: <status> - <message>` / `getData: ...` for HTTP errors.
+      const msg = err?.message ?? String(err);
       this.error = msg;
       this.isLoading = false;
       this.isSeatMapInited = true;
