@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { JetsSeatMapService } from './jets-seat-map.service';
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
-import { IDeckData, IPassenger, ISeatData, TSeatAvailability } from '../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
+import { IConfig, IDeckData, IPassenger, ISeatData, TSeatAvailability } from '../types';
+import { DEFAULT_COLOR_THEME, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
 
 function makeSeat(overrides: Partial<ISeatData> = {}): ISeatData {
   return {
@@ -102,10 +102,19 @@ describe('JetsSeatMapService', () => {
       expect(result[0].rows[0].seats[0].type).toBe(ENTITY_TYPE_MAP.aisle);
     });
 
-    it('should return content unchanged for empty availability', () => {
+    it('should return content unchanged for null or undefined availability', () => {
       const content = [makeDeck([makeSeat()])];
+      expect(service.setAvailabilityHandler(content, null)).toBe(content);
+      expect(service.setAvailabilityHandler(content, undefined)).toBe(content);
+    });
+
+    it('should make every seat unavailable for an empty availability list', () => {
+      const content = [makeDeck([makeSeat({ number: '1A' }), makeSeat({ number: '1B', id: 'seat-0-1' })])];
       const result = service.setAvailabilityHandler(content, []);
-      expect(result).toBe(content);
+      expect(result[0].rows[0].seats.map(s => s.status)).toEqual([
+        ENTITY_STATUS_MAP.unavailable,
+        ENTITY_STATUS_MAP.unavailable,
+      ]);
     });
 
     it('should be case-insensitive for seat labels', () => {
@@ -116,6 +125,145 @@ describe('JetsSeatMapService', () => {
       const result = service.setAvailabilityHandler(content, availability);
       expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
       expect(result[0].rows[0].seats[0].price).toBe(25);
+    });
+
+    // ─── colour / price / currency rules (React parity) ─────────────────────
+
+    describe('colour, price and currency', () => {
+      // jsdom has no `CSS` API: a small stub stands in for the browser check.
+      const VALID = ['#00FF00', '#FF0000', '#0000FF', 'rebeccapurple', 'rgb(1, 2, 3)'];
+      beforeEach(() => vi.stubGlobal('CSS', { supports: (_: string, v: string) => VALID.includes(v) }));
+      afterEach(() => vi.unstubAllGlobals());
+
+      // Entries may omit `price` / `currency` at run time (plain JS callers);
+      // the cast lets the tests cover that.
+      const seatOf = (
+        availability: Array<Partial<TSeatAvailability[number]>>,
+        seat = makeSeat({ number: '38B', originalColor: '#0000FF', color: '#0000FF' }),
+        config?: IConfig
+      ) =>
+        service.setAvailabilityHandler([makeDeck([seat])], availability as TSeatAvailability, config)[0].rows[0]
+          .seats[0];
+
+      it('should use the wildcard colour for an entry without colour (38B case)', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD' },
+        ]);
+        expect(seat.color).toBe('#00FF00');
+        expect(seat.price).toBe(70);
+      });
+
+      it('should prefer the entry colour over the wildcard colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD', color: '#FF0000' },
+        ]);
+        expect(seat.color).toBe('#FF0000');
+      });
+
+      it('should keep the seat colour when neither entry nor wildcard has a colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD' },
+          { label: '38B', price: 70, currency: 'USD' },
+        ]);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should keep the seat colour for a seat matched only by a wildcard without colour', () => {
+        const seat = seatOf([{ label: '*', price: 50, currency: 'USD' }]);
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should ignore an invalid colour and keep the seat colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD', color: 'not-a-colour' },
+        ]);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should accept any valid CSS colour', () => {
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'rebeccapurple' }]).color).toBe(
+          'rebeccapurple'
+        );
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'rgb(1, 2, 3)' }]).color).toBe('rgb(1, 2, 3)');
+      });
+
+      it('should accept any non-empty colour when the CSS API is missing', () => {
+        vi.unstubAllGlobals();
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'not-a-colour' }]).color).toBe('not-a-colour');
+      });
+
+      it('should take price and currency from the wildcard per field', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'EUR' },
+          { label: '38B', color: '#FF0000' },
+        ]);
+        expect(seat.price).toBe(50);
+        expect(seat.currency).toBe('EUR');
+      });
+
+      it('should keep an entry price of 0 instead of the wildcard price', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'EUR' },
+          { label: '38B', price: 0 },
+        ]);
+        expect(seat.price).toBe(0);
+        expect(seat.currency).toBe('EUR');
+      });
+
+      it('should drop the price when there is no currency anywhere', () => {
+        const seat = seatOf([{ label: '38B', price: 70 }]);
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
+        expect(seat.price).toBeUndefined();
+      });
+
+      it('should keep the price without seat currency when config.currencySign is set', () => {
+        const seat = seatOf([{ label: '38B', price: 70 }], undefined, { currencySign: '$' } as IConfig);
+        expect(seat.price).toBe(70);
+      });
+
+      it('should leave the price empty when neither entry nor wildcard has a price', () => {
+        const seat = seatOf([{ label: '38B', currency: 'USD' }]);
+        expect(seat.price).toBeUndefined();
+      });
+    });
+
+    describe('seats missing from the list', () => {
+      it('should clear price, passenger and extra data and use the unavailable colour', () => {
+        const seat = makeSeat({
+          number: '2B',
+          price: 30,
+          currency: 'USD',
+          passenger: makePassenger(),
+          passengerTypes: ['ADT'],
+          additionalProps: [{ title: 'x' } as any],
+        });
+        const result = service.setAvailabilityHandler([makeDeck([seat])], [{ label: '1A', price: 1, currency: 'USD' }]);
+        const out = result[0].rows[0].seats[0];
+
+        expect(out.status).toBe(ENTITY_STATUS_MAP.unavailable);
+        expect(out.price).toBeUndefined();
+        expect(out.currency).toBeUndefined();
+        expect(out.passenger).toBeUndefined();
+        expect(out.passengerTypes).toEqual(['ADT', 'CHD', 'INF']);
+        expect(out.additionalProps).toBeUndefined();
+        expect(out.color).toBe(DEFAULT_COLOR_THEME.seatUnavailableColor);
+      });
+
+      it('should use colorTheme.notAvailableSeatsColor from config', () => {
+        const config = { colorTheme: { notAvailableSeatsColor: '#123456' } } as IConfig;
+        const result = service.setAvailabilityHandler([makeDeck([makeSeat({ number: '2B' })])], [], config);
+        expect(result[0].rows[0].seats[0].color).toBe('#123456');
+      });
+
+      it('should not change seats matched by a wildcard without colour to the unavailable colour', () => {
+        const seat = makeSeat({ number: '2B', originalColor: '#0000FF', color: '#0000FF' });
+        const result = service.setAvailabilityHandler([makeDeck([seat])], [{ label: '*', price: 5, currency: 'USD' }]);
+        expect(result[0].rows[0].seats[0].color).toBe('#0000FF');
+      });
     });
 
     // ─── additionalProps wiring (React parity) ──────────────────────────────

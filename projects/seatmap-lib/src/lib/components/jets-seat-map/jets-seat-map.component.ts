@@ -752,14 +752,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       return;
     }
 
-    if (changes['availability'] && !changes['availability'].firstChange && this.isSeatMapInited) {
-      if (!this.availability?.length) {
-        // Availability cleared — full reload restores original API seat states
-        this._isSettingsReload = true;
-        this._loadSeatMap();
-        return;
-      }
-      this.content = this.seatmapService.setAvailabilityHandler(this.content, this.availability);
+    // React parity (SeatMap.js:382-394): `null` / `undefined` leaves the map
+    // as it is; `[]` is applied and makes every seat unavailable.
+    if (changes['availability'] && !changes['availability'].firstChange && this.isSeatMapInited && this.availability) {
+      this.content = this.seatmapService.setAvailabilityHandler(this.content, this.availability, this.resolvedConfig);
       this.activeTooltip = null;
       this.activeTooltipChanged.emit(null);
       this.legendReady.emit(this.legendItems);
@@ -1142,8 +1138,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       // gated on `isSeatMapInited` and got skipped during the in-flight
       // window. Both handlers are idempotent.
       let content = result.content;
-      if (this.availability?.length) {
-        content = this.seatmapService.setAvailabilityHandler(content, this.availability);
+      if (this.availability) {
+        content = this.seatmapService.setAvailabilityHandler(content, this.availability, this.resolvedConfig);
       }
       const lateList = this.seatmapService.addAbbrToPassengers(this.passengers);
       if (lateList?.length) {
