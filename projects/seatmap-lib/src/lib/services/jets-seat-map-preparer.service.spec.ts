@@ -92,6 +92,59 @@ describe('JetsSeatMapPreparerService', () => {
       expect(seats[4].type).toBe(ENTITY_TYPE_MAP.seat);
     });
 
+    describe('row order', () => {
+      const seatRow = (name: string, topOffset?: number) => ({
+        seats: [{ letter: 'A', seatNumber: `${name}A`, type: 0, available: true, seatType: 0 }],
+        topOffset,
+        name,
+      });
+      const legacyRow = (name: string, topOffset?: number) => ({
+        seatScheme: 'SS',
+        seatType: 0,
+        number: Number(name),
+        name,
+        topOffset,
+      });
+      const rowNames = (response: IApiSeatmapResponse) =>
+        service.prepareContent(response, baseConfig)[0].rows.map(r => r.name);
+
+      it('should sort rows by topOffset', () => {
+        const response: IApiSeatmapResponse = {
+          decks: [{ rows: [seatRow('3', 300), seatRow('1', 100), seatRow('2', 200)] }],
+        };
+        expect(rowNames(response)).toEqual(['1', '2', '3']);
+      });
+
+      it('should keep API order for rows with equal topOffset', () => {
+        const response: IApiSeatmapResponse = {
+          decks: [{ rows: [seatRow('2', 100), seatRow('1', 100), seatRow('3', 50)] }],
+        };
+        expect(rowNames(response)).toEqual(['3', '2', '1']);
+      });
+
+      it('should keep API order when some rows have no topOffset', () => {
+        const response: IApiSeatmapResponse = {
+          decks: [{ rows: [seatRow('3', 300), seatRow('1'), seatRow('2', 200)] }],
+        };
+        expect(rowNames(response)).toEqual(['3', '1', '2']);
+      });
+
+      it('should keep API order for legacy rows without topOffset', () => {
+        const response: IApiSeatmapResponse = {
+          decks: [{ rows: [legacyRow('3'), legacyRow('1'), legacyRow('2')] }],
+        };
+        expect(rowNames(response)).toEqual(['3', '1', '2']);
+      });
+
+      it('should not change the API response', () => {
+        const rows = [seatRow('2', 200), seatRow('1', 100)];
+        const response: IApiSeatmapResponse = { decks: [{ rows }] };
+        service.prepareContent(response, baseConfig);
+        expect(response.decks![0].rows).toBe(rows);
+        expect(rows.map(r => r.name)).toEqual(['2', '1']);
+      });
+    });
+
     it('should handle legacy format with empty seats (E)', () => {
       const response: IApiSeatmapResponse = {
         decks: [
