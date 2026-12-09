@@ -141,6 +141,15 @@ describe('JetsTooltipComponent', () => {
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
       expect(price?.textContent?.trim()).toBe('EUR 29');
     });
+
+    it('shows no header price (no "undefined", no "Free") when the seat has no price', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: undefined, currency: undefined }),
+      });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--header-price')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('undefined');
+    });
   });
 
   // ─── Amenities ─────────────────────────────────────────────────────────

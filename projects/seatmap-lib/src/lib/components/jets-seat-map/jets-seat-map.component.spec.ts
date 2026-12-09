@@ -842,6 +842,48 @@ describe('JetsSeatMapComponent', () => {
       expect(mockService.compareWithDecksSeatsInfo).toHaveBeenLastCalledWith(['1A'], component.content);
     });
 
+    it('should apply an empty availability list and emit availabilityApplied', async () => {
+      await ready();
+      const spy = vi.fn();
+      component.availabilityApplied.subscribe(spy);
+      mockService.setAvailabilityHandler.mockClear();
+
+      component.availability = [];
+      component.ngOnChanges({
+        availability: {
+          currentValue: [],
+          previousValue: [{ label: '1A', price: 10, currency: 'USD' }],
+          firstChange: false,
+          isFirstChange: () => false,
+        } as any,
+      });
+      await fixture.whenStable();
+
+      expect(mockService.setAvailabilityHandler).toHaveBeenCalledWith(expect.anything(), [], component.resolvedConfig);
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep the map as it is when availability is cleared (no reload)', async () => {
+      component.availability = [{ label: '1A', price: 10, currency: 'USD' }];
+      await ready();
+      mockService.getSeatMapData.mockClear();
+      mockService.setAvailabilityHandler.mockClear();
+
+      component.availability = undefined;
+      component.ngOnChanges({
+        availability: {
+          currentValue: undefined,
+          previousValue: [{ label: '1A', price: 10, currency: 'USD' }],
+          firstChange: false,
+          isFirstChange: () => false,
+        } as any,
+      });
+      await fixture.whenStable();
+
+      expect(mockService.getSeatMapData).not.toHaveBeenCalled();
+      expect(mockService.setAvailabilityHandler).not.toHaveBeenCalled();
+    });
+
     it('should NOT emit availabilityApplied when availability is cleared', async () => {
       component.availability = [{ label: '1A', price: 10, currency: 'USD' }];
       await ready();
