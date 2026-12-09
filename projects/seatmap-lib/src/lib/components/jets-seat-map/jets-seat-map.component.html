@@ -193,9 +193,6 @@
         }
       } @else if (isSeatMapInited) {
         <sm-jets-no-data [lang]="lang" />
-        @if (error) {
-          <div class="jets-seat-map__error">{{ error }}</div>
-        }
       } @else {
         @if (notInitOverride) {
           <ng-container *ngComponentOutlet="notInitOverride; inputs: { lang }" />

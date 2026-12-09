@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { IApiFlightRequest, IApiSeatmapResponse, IConfig } from '../types';
 import { DEFAULT_AUTHORIZATION_SCHEME, SEAT_SIZE_BY_TYPE } from '../constants';
@@ -14,8 +14,8 @@ export class JetsSeatMapApiService {
 
   async getSeatmapData(flightData: IApiFlightRequest, config: IConfig): Promise<IApiSeatmapResponse> {
     const resolvedKey = typeof config.apiKey === 'function' ? config.apiKey() : config.apiKey;
-    const token = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey);
     const scheme = config.apiAuthorizationScheme ?? DEFAULT_AUTHORIZATION_SCHEME;
+    const token = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey, scheme);
     const headers = new HttpHeaders({
       'Content-Type': 'application/json',
       Authorization: `${scheme} ${token}`,
@@ -33,17 +33,26 @@ export class JetsSeatMapApiService {
     };
 
     try {
-      return await this._postSeatmap(config.apiUrl, body, headers, flightData.id);
-    } catch (err: any) {
-      if (err?.status === 401) {
-        console.warn('[SeatmapAPI] 401 — clearing cached token and retrying');
-        this.authService.clearToken(config.apiUrl, config.apiAppId);
-        const newToken = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey);
-        const retryHeaders = new HttpHeaders({
-          'Content-Type': 'application/json',
-          Authorization: `${scheme} ${newToken}`,
-        });
-        return await this._postSeatmap(config.apiUrl, body, retryHeaders, flightData.id);
+      try {
+        return await this._postSeatmap(config.apiUrl, body, headers, flightData.id);
+      } catch (err: any) {
+        if (err?.status === 401) {
+          console.warn('[SeatmapAPI] 401 — clearing cached token and retrying');
+          this.authService.clearToken(config.apiUrl, config.apiAppId);
+          const newToken = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey, scheme);
+          const retryHeaders = new HttpHeaders({
+            'Content-Type': 'application/json',
+            Authorization: `${scheme} ${newToken}`,
+          });
+          return await this._postSeatmap(config.apiUrl, body, retryHeaders, flightData.id);
+        }
+        throw err;
+      }
+    } catch (err) {
+      // Same text as the React lib: `postData: <status> - <API message>`.
+      // No API message (no answer, non-JSON body): the HTTP client text instead.
+      if (err instanceof HttpErrorResponse) {
+        throw new Error(`postData: ${err.status} - ${err.error?.message ?? err.message}`);
       }
       throw err;
     }
@@ -129,6 +138,11 @@ export class JetsSeatMapApiService {
       }
     } else {
       response = rawResponse;
+    }
+
+    // React parity (SeatMap/api.js): no seat details for the flight is an error, not an empty map.
+    if (!response?.seatDetails && !response?.decks) {
+      throw new Error(`data is not found for the flight: ${flightId}`);
     }
 
     return response;
