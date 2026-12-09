@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { JetsSeatMapService } from './jets-seat-map.service';
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
-import { IDeckData, IPassenger, ISeatData, TSeatAvailability } from '../types';
+import { IApiSeatmapResponse, IConfig, IDeckData, IFlight, IPassenger, ISeatData, TSeatAvailability } from '../types';
 import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
 
 function makeSeat(overrides: Partial<ISeatData> = {}): ISeatData {
@@ -564,6 +564,30 @@ describe('JetsSeatMapService', () => {
         existingSeatLabels: [],
         nonExistingSeatLabels: [],
       });
+    });
+  });
+
+  // ─── getSeatMapData ───────────────────────────────────────────────────────
+
+  describe('getSeatMapData', () => {
+    const flight = { id: 'f1', airlineCode: 'UA', flightNo: '953' } as IFlight;
+    const config = { lang: 'EN' } as IConfig;
+
+    function serviceWithApiResponse(response: IApiSeatmapResponse): JetsSeatMapService {
+      const apiService = { getSeatmapData: async () => response } as unknown as JetsSeatMapApiService;
+      return new JetsSeatMapService(apiService, new JetsSeatMapPreparerService());
+    }
+
+    it('returns the plane data from the API as is', async () => {
+      const plane = { id: 'p1', brand: 'Boeing', model: '788', noseType: 'B787' };
+      const result = await serviceWithApiResponse({ plane }).getSeatMapData(flight, undefined, undefined, config);
+      expect(result.plane).toBe(plane);
+    });
+
+    it('keeps plane: null when the API sends null', async () => {
+      const response = { plane: null } as unknown as IApiSeatmapResponse;
+      const result = await serviceWithApiResponse(response).getSeatMapData(flight, undefined, undefined, config);
+      expect(result.plane).toBeNull();
     });
   });
 });

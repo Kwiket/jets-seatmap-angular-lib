@@ -619,6 +619,23 @@ interface IInitialLayoutData {
   availabilityData?: TSeatAvailability; // snapshot of the `availability` Input, when provided
   error?: string;               // present only when a seatmap could not be built (omitted otherwise)
   allCabins: { code: string; title: string }[]; // all cabin classes detected in the source data (before cabin-class filtering)
+  plane?: IPlaneData | null;    // plane data from the API, as received; `null` when the API has none; omitted on error
+}
+```
+
+`IPlaneData` shape:
+
+```typescript
+interface IPlaneData {
+  id?: string;
+  brand?: string;
+  model?: string;
+  summary?: string;
+  name?: string;
+  windowSize?: string;
+  isWideBody?: boolean;
+  seatmapExists?: boolean;
+  noseType?: string;
 }
 ```
 
