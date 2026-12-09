@@ -7,6 +7,7 @@ import {
   IFlight,
   IMediaData,
   IPassenger,
+  IPlaneData,
   ISeatData,
   ITooltipData,
   TSeatAvailability,
@@ -55,6 +56,7 @@ export class JetsSeatMapService {
     media?: IMediaData;
     availableCabins: { code: string; title: string }[];
     availabilityData?: IAvailableSeatsData;
+    plane?: IPlaneData | null;
   }> {
     const apiResponse = await this.apiService.getSeatmapData(
       {
@@ -99,6 +101,7 @@ export class JetsSeatMapService {
       media: apiResponse.media,
       availableCabins,
       availabilityData: apiResponse.availabilityData,
+      plane: apiResponse.plane,
     };
   }
 

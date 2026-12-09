@@ -1172,6 +1172,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
           // seat status/colour overrides and lives in a different shape.
           availabilityData: result.availabilityData,
           allCabins: result.availableCabins,
+          plane: result.plane,
         };
         // React parity: omit the `error` key entirely when there is no error.
         if (this.error) payload.error = this.error;
