@@ -574,6 +574,8 @@ export interface IInitialLayoutData {
   error?: string;
   /** All cabin classes detected in the source data (before any cabin-class filtering). `undefined` on error. */
   allCabins?: { code: string; title: string }[];
+  /** Plane data from the API (model, brand, nose type, etc.). `null` when the API has none. Omitted on error. */
+  plane?: IPlaneData | null;
 }
 
 /** Payload of `layoutUpdated` event — emitted whenever the layout is recomputed. */
@@ -819,6 +821,19 @@ export interface IMediaPanoItem {
 export interface IMediaData {
   photoData?: IMediaPhotoItem[];
   panoData?: IMediaPanoItem[];
+}
+
+/** Plane data sent by the API, as received. Mirrors React's `IPlaneData`. */
+export interface IPlaneData {
+  id?: string;
+  brand?: string;
+  model?: string;
+  summary?: string;
+  name?: string;
+  windowSize?: string;
+  isWideBody?: boolean;
+  seatmapExists?: boolean;
+  noseType?: string;
 }
 
 export interface IGalleryItem {

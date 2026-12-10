@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_SUPPORTED_FEATURES } from './constants';
+import { DEFAULT_SUPPORTED_FEATURES, SEAT_FEATURES_ICONS } from './constants';
 
 describe('DEFAULT_SUPPORTED_FEATURES', () => {
   it('should list the 40 seat features of the React lib in the same order', () => {
@@ -46,5 +46,30 @@ describe('DEFAULT_SUPPORTED_FEATURES', () => {
       'rowConvertsToBed',
     ]);
     expect(DEFAULT_SUPPORTED_FEATURES).toHaveLength(40);
+  });
+});
+
+describe('SEAT_FEATURES_ICONS', () => {
+  it('should have the same icon keys as the React lib', () => {
+    expect(Object.keys(SEAT_FEATURES_ICONS).sort()).toEqual(
+      [
+        '+',
+        '-',
+        'wifi',
+        'wifi_enabled',
+        'wifiEnabled',
+        'power',
+        'audioVideo',
+        'dot',
+        'bluetooth',
+        'flexible_cabin',
+      ].sort()
+    );
+  });
+
+  it('should use the React lib SVG for flexible_cabin', () => {
+    expect(SEAT_FEATURES_ICONS['flexible_cabin']).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 3.5V0L13 5.83333H2.2V3.5H7ZM1 8.16667H11.8V10.5H7V14L1 8.16667Z" fill="#4f6f8f"/></svg>'
+    );
   });
 });
