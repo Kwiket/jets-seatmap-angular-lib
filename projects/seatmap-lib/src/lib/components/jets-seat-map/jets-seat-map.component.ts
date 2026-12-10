@@ -1666,6 +1666,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const target = event.target as HTMLElement;
     // If click is on a seat or inside tooltip, let the seat/tooltip handler deal with it
     if (target.closest('.jets-seat--seat, .jets-tooltip')) return;
+    // Custom parts from componentOverrides do not carry the built-in class names:
+    // a click inside a custom seat or custom tooltip must not close the tooltip either.
+    if (this.seatOverride && target.closest('.jets-row__seats')) return;
+    if (
+      (this.tooltipOverride || this.tooltipViewOverride) &&
+      target.closest('.jets-seat-map__tooltip-host, sm-jets-tooltip')
+    )
+      return;
     this.onTooltipClose();
   }
 

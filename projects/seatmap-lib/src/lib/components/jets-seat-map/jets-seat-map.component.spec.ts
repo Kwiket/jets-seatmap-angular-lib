@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Component, Input, inject } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
@@ -93,6 +94,51 @@ function makeMultiDeckData(): IDeckData[] {
       title: 'Lower deck',
     },
   ];
+}
+
+// ─── Custom parts for componentOverrides click tests ───────────────────────
+
+@Component({
+  selector: 'test-custom-seat',
+  standalone: true,
+  template: `<button type="button" class="custom-seat" (click)="onClick($event)">{{ data?.number }}</button>`,
+})
+class CustomSeatComponent {
+  @Input() data?: ISeatData;
+  @Input() colorTheme: unknown;
+  @Input() showPrice: unknown;
+  @Input() currencyOverride: unknown;
+  @Input() scale: unknown;
+  @Input() ariaLabel: unknown;
+  @Input() ariaSelected: unknown;
+  @Input() ariaDisabled: unknown;
+  @Input() rovingTabindex: unknown;
+  @Input() colIndex: unknown;
+  @Input() rowIndex: unknown;
+  @Input() lang: unknown;
+  private map = inject(JetsSeatMapComponent);
+  onClick(event: Event): void {
+    this.map.onSeatClick({ seat: this.data!, element: event.currentTarget as HTMLElement, event });
+  }
+}
+
+@Component({
+  selector: 'test-custom-tooltip',
+  standalone: true,
+  template: `<div class="custom-tooltip">Custom tooltip</div>`,
+})
+class CustomTooltipComponent {
+  @Input() data: unknown;
+  @Input() isSelectAvailable: unknown;
+  @Input() showActions: unknown;
+  @Input() showPrice: unknown;
+  @Input() colorTheme: unknown;
+  @Input() rightToLeft: unknown;
+  @Input() hiddenSeatFeatures: unknown;
+  @Input() currencyOverride: unknown;
+  @Input() showSelectRestrictionReason: unknown;
+  @Input() dialogMode: unknown;
+  @Input() sidePanel: unknown;
 }
 
 // ─── Mock JetsSeatMapService ────────────────────────────────────────────────────
@@ -1334,6 +1380,87 @@ describe('JetsSeatMapComponent', () => {
       expect(component.tooltipOverride).toBeNull();
       expect(component.tooltipViewOverride).toBeNull();
       expect(component.notInitOverride).toBeNull();
+    });
+  });
+
+  describe('componentOverrides: clicks inside custom parts', () => {
+    async function load(config: IConfig) {
+      component.config = config;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await new Promise(r => setTimeout(r, 0));
+      fixture.detectChanges();
+    }
+
+    function el(selector: string): HTMLElement {
+      return fixture.nativeElement.querySelector(selector) as HTMLElement;
+    }
+
+    function openTooltip() {
+      component.onSeatClick({ seat: makeSeat(), element: el('.jets-row__seats') });
+      fixture.detectChanges();
+    }
+
+    it('keeps the tooltip open after a real click on a custom seat', async () => {
+      await load(makeConfig({ componentOverrides: { JetsSeat: CustomSeatComponent } }));
+
+      el('.custom-seat').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('keeps the tooltip open after a click inside a custom tooltip', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltip: CustomTooltipComponent } }));
+      openTooltip();
+
+      el('.custom-tooltip').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('keeps the tooltip open after a click inside a custom tooltip view', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltipView: CustomTooltipComponent } }));
+      openTooltip();
+
+      el('.custom-tooltip').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('still closes the tooltip on a click on the empty map with custom parts set', async () => {
+      await load(
+        makeConfig({ componentOverrides: { JetsSeat: CustomSeatComponent, JetsTooltip: CustomTooltipComponent } })
+      );
+      openTooltip();
+
+      el('.jets-seat-map').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('without overrides, a click in the seat row outside a seat still closes the tooltip', async () => {
+      await load(makeConfig());
+      openTooltip();
+
+      el('.jets-row__seats').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('without overrides, a click on a built-in seat keeps the tooltip open', async () => {
+      await load(makeConfig());
+      openTooltip();
+
+      el('.jets-seat--seat').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
     });
   });
 
