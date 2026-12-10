@@ -1495,6 +1495,51 @@ describe('JetsSeatMapComponent', () => {
       expect('availableCabins' in payload).toBe(false);
     });
 
+    it('should emit seatMapInited with the plane data from the API, as is (React parity)', async () => {
+      const plane = {
+        id: 'p1',
+        brand: 'Boeing',
+        model: '788',
+        summary: 'Boeing 787-8',
+        name: 'Boeing B788',
+        windowSize: 'Standard',
+        isWideBody: true,
+        seatmapExists: true,
+        noseType: 'B787',
+      };
+      mockService.getSeatMapData.mockResolvedValue({
+        content: [makeDeckData()],
+        media: null,
+        availableCabins: [{ code: 'E', title: 'Economy' }],
+        plane,
+      });
+
+      const spy = vi.fn();
+      component.seatMapInited.subscribe(spy);
+      await load();
+
+      const payload = spy.mock.calls[0][0];
+      expect(payload.plane).toBe(plane);
+      expect(payload.allCabins).toEqual([{ code: 'E', title: 'Economy' }]);
+    });
+
+    it('should emit plane: null when the API has no plane data (React parity)', async () => {
+      mockService.getSeatMapData.mockResolvedValue({
+        content: [makeDeckData()],
+        media: null,
+        availableCabins: [],
+        plane: null,
+      });
+
+      const spy = vi.fn();
+      component.seatMapInited.subscribe(spy);
+      await load();
+
+      const payload = spy.mock.calls[0][0];
+      expect('plane' in payload).toBe(true);
+      expect(payload.plane).toBeNull();
+    });
+
     it('should emit availabilityData from the API response (NOT from the availability Input)', async () => {
       // The `availability` Input controls per-seat status/colour overrides
       // (see `JetsSeatMapService.setAvailabilityHandler`). The `availabilityData`
@@ -1589,6 +1634,8 @@ describe('JetsSeatMapComponent', () => {
       expect(payload.scaleFactor).toBeUndefined();
       expect(payload.decksCount).toBeUndefined();
       expect(payload.currentDeckIndex).toBeUndefined();
+      // No plane key on the error payload (React parity)
+      expect('plane' in payload).toBe(false);
     });
 
     it('should pass the login error text as is (React parity)', async () => {
