@@ -49,6 +49,30 @@ function buildPassengerSeat(seat: ISeatData): IPassenger['seat'] {
   return payload;
 }
 
+/**
+ * React parity (service.js:152-153): a passenger whose seat is unavailable
+ * loses that seat. React sets `passenger.seat = null` in place; here the
+ * passenger is copied without `seat` (as on unselect), inputs stay untouched.
+ */
+export function clearPassengerSeatsOnUnavailable(content: IDeckData[], passengers: IPassenger[]): IPassenger[] {
+  const unavailable = new Set<string>();
+  for (const deck of content) {
+    for (const row of deck.rows) {
+      for (const seat of row.seats) {
+        if (seat.type === ENTITY_TYPE_MAP.seat && seat.number && seat.status === ENTITY_STATUS_MAP.unavailable) {
+          unavailable.add(seat.number.toUpperCase());
+        }
+      }
+    }
+  }
+
+  return passengers.map(p => {
+    if (!p.seat?.seatLabel || !unavailable.has(p.seat.seatLabel.toUpperCase())) return p;
+    const { seat: _seat, ...rest } = p;
+    return rest as IPassenger;
+  });
+}
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapService {
   constructor(
@@ -187,12 +211,18 @@ export class JetsSeatMapService {
           const price = entry?.price ?? wildcard?.price;
           const color = entry?.color || wildcard?.color;
 
+          // React parity (service.js:97, 113-118): a selected seat stays
+          // selected when its own entry is listed; a `*`-only match frees it.
+          // The component re-applies passengers right after.
+          const keepSelected = !!entry && seat.status === ENTITY_STATUS_MAP.selected;
+
           return {
             ...seat,
-            status: ENTITY_STATUS_MAP.available,
+            status: keepSelected ? ENTITY_STATUS_MAP.selected : ENTITY_STATUS_MAP.available,
             price: hasCurrency ? price : undefined,
             currency,
             additionalProps,
+            passenger: entry ? seat.passenger : undefined,
             // When no valid availability colour is set, keep the seat's own
             // colour (e.g. score-based tint or per-seat API colour).
             color: isValidColor(color) ? color : (seat.originalColor ?? seat.color),
@@ -212,11 +242,16 @@ export class JetsSeatMapService {
     }));
   }
 
+  /**
+   * React parity (service.js:140-167): a listed seat that is available or
+   * selected becomes selected; an unavailable one is left as it is (the
+   * passenger loses that seat in the component); a selected seat nobody
+   * holds any more becomes available. An empty list frees every selected
+   * seat. Label match stays case-insensitive.
+   */
   setPassengersHandler(content: IDeckData[], passengers: IPassenger[]): IDeckData[] {
-    if (!passengers?.length) return content;
-
     const passengerMap = new Map<string, IPassenger>();
-    for (const p of passengers) {
+    for (const p of passengers ?? []) {
       if (p.seat?.seatLabel) {
         passengerMap.set(p.seat.seatLabel.toUpperCase(), p);
       }
@@ -230,7 +265,12 @@ export class JetsSeatMapService {
           if (seat.type !== ENTITY_TYPE_MAP.seat || !seat.number) return seat;
 
           const passenger = passengerMap.get(seat.number.toUpperCase());
-          if (!passenger) return seat;
+          if (!passenger) {
+            if (seat.status !== ENTITY_STATUS_MAP.selected) return seat;
+            const { passenger: _p, ...rest } = seat;
+            return { ...rest, status: ENTITY_STATUS_MAP.available };
+          }
+          if (seat.status === ENTITY_STATUS_MAP.unavailable) return seat;
 
           return { ...seat, status: ENTITY_STATUS_MAP.selected, passenger };
         }),
@@ -301,7 +341,7 @@ export class JetsSeatMapService {
   getNextPassenger(passengers: IPassenger[]): IPassenger | null {
     // React parity (SeatMap/service.js:198): readOnly passengers never bid for
     // the next free seat — they're considered terminally placed.
-    return passengers.find(p => !p.seat && !p.readOnly) ?? null;
+    return passengers.find(p => !p.seat?.seatLabel && !p.readOnly) ?? null;
   }
 
   addAbbrToPassengers(passengers: IPassenger[] | undefined): IPassenger[] {
