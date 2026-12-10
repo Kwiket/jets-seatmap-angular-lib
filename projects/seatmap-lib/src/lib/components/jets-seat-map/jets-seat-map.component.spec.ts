@@ -2172,7 +2172,7 @@ describe('JetsSeatMapComponent', () => {
         vi.useRealTimers();
       }
 
-      expect(announceSpy).toHaveBeenCalledWith('Move to seat 1A', 'polite');
+      expect(announceSpy).toHaveBeenCalledWith('Moved to seat 1A', 'polite');
     });
 
     it('announces "not found" when the seat label has no match', () => {
