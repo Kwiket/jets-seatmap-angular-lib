@@ -107,30 +107,6 @@ let _tooltipDialogUid = 0;
                 } @else if (getNumericPrice() === 0) {
                   <span class="jets-tooltip--header-price">Free</span>
                 }
-                @if (!sidePanel) {
-                  <button class="jets-tooltip--close-btn" (click)="close.emit()" [attr.aria-label]="closeLabel">
-                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-                      <line
-                        x1="1"
-                        y1="1"
-                        x2="11"
-                        y2="11"
-                        stroke="currentColor"
-                        stroke-width="1.5"
-                        stroke-linecap="round"
-                      />
-                      <line
-                        x1="11"
-                        y1="1"
-                        x2="1"
-                        y2="11"
-                        stroke="currentColor"
-                        stroke-width="1.5"
-                        stroke-linecap="round"
-                      />
-                    </svg>
-                  </button>
-                }
               </div>
               @if (passengerLine) {
                 <div class="jets-tooltip--header-passenger">
@@ -348,18 +324,6 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (this.amenities.length) return this.amenitiesId;
     if (this.dimensions.length) return this.dimensionsId;
     return null;
-  }
-
-  /**
-   * Localised label for the header close (×) button. Falls back to the English
-   * `'Close'` when the active locale is missing the `close` key.
-   *
-   * TODO(commit 17 docs): if any locale ever drops the `close` key, document
-   * the fallback policy here. (constants.ts is owned by another commit — we
-   * never edit it from here; the inline English fallback is the safety net.)
-   */
-  get closeLabel(): string {
-    return LOCALES_MAP[this.data?.lang]?.['close'] || 'Close';
   }
 
   get locale(): Record<string, string> {
@@ -610,11 +574,9 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (!this.dialogMode) return;
     setTimeout(() => {
       try {
-        // Prefer the primary action (Select / Unselect). When the seat has no
-        // actions (e.g. an info-only tooltip), fall back to the first
-        // focusable button (the × close) so focus still lands inside the
-        // dialog — otherwise it would stay on the trigger seat and arrow keys
-        // would keep moving the grid behind the open dialog.
+        // Prefer the primary action (Select / Unselect). When Select is
+        // missing, fall back to the first focusable button (Cancel). With no
+        // buttons at all focus stays on the trigger seat; Escape still closes.
         const target = this.primaryActionBtnRef?.nativeElement ?? this._focusableButtons()[0];
         target?.focus({ preventScroll: true });
       } catch {
@@ -624,7 +586,7 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Focusable buttons inside the tooltip, in DOM order (× close, Cancel,
+   * Focusable buttons inside the tooltip, in DOM order (Cancel,
    * Select / Unselect). Drives the auto-focus fallback and arrow-key roving.
    */
   private _focusableButtons(): HTMLButtonElement[] {

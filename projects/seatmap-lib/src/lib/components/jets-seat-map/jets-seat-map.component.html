@@ -34,10 +34,9 @@
       (focusin)="onGridFocusin($event)"
     >
       <!-- Built-in tooltip (or user-provided override).
-         (mouseenter)/(mouseleave) implement SC 1.4.13 "hoverable" — moving
-         the cursor from the seat into the tooltip cancels the delayed close
-         scheduled by `onSeatMouseLeave`, so in-tooltip buttons remain
-         clickable. (keydown.escape) implements SC 1.4.13 "dismissable" when
+         (mouseleave) closes a hover tooltip at once; moving the cursor from
+         the seat into the tooltip keeps it open (see `onSeatMouseLeave`).
+         (keydown.escape) implements SC 1.4.13 "dismissable" when
          focus is INSIDE the tooltip (e.g. on the Select / Cancel buttons)
          — the global Escape handler on the grid only fires when focus is
          still on a seat.
@@ -48,7 +47,6 @@
         @if (tooltipOverride) {
           <div
             class="jets-seat-map__tooltip-host"
-            (mouseenter)="onTooltipMouseEnter()"
             (mouseleave)="onTooltipMouseLeave()"
             (keydown.escape)="onTooltipHostEscape($event)"
           >
@@ -58,14 +56,14 @@
                 inputs: {
                   data: activeTooltip,
                   isSelectAvailable: isSelectAvailable,
-                  showActions: hasAvailability,
+                  showActions: hasAvailability && !hideTooltipButtons,
                   showPrice: resolvedConfig.visibleSeatPriceLabels ?? false,
                   colorTheme: resolvedConfig.colorTheme,
                   rightToLeft: resolvedConfig.rightToLeft ?? false,
                   hiddenSeatFeatures: resolvedConfig.hiddenSeatFeatures ?? [],
                   currencyOverride: resolvedConfig.currencySign || '',
                   showSelectRestrictionReason: wcagFlags.visibleRestrictionReason,
-                  dialogMode: wcagFlags.tooltipDialog,
+                  dialogMode: wcagFlags.tooltipDialog && !hideTooltipButtons,
                 }
               "
             />
@@ -74,19 +72,18 @@
           <sm-jets-tooltip
             [data]="activeTooltip"
             [isSelectAvailable]="isSelectAvailable"
-            [showActions]="hasAvailability"
+            [showActions]="hasAvailability && !hideTooltipButtons"
             [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
             [colorTheme]="resolvedConfig.colorTheme"
             [rightToLeft]="resolvedConfig.rightToLeft ?? false"
             [hiddenSeatFeatures]="resolvedConfig.hiddenSeatFeatures ?? []"
             [currencyOverride]="resolvedConfig.currencySign || ''"
             [showSelectRestrictionReason]="wcagFlags.visibleRestrictionReason"
-            [dialogMode]="wcagFlags.tooltipDialog"
+            [dialogMode]="wcagFlags.tooltipDialog && !hideTooltipButtons"
             [viewOverride]="tooltipViewOverride"
             (select)="onTooltipSelect($event)"
             (unselect)="onTooltipUnselect($event)"
             (close)="onTooltipClose()"
-            (mouseenter)="onTooltipMouseEnter()"
             (mouseleave)="onTooltipMouseLeave()"
             (keydown.escape)="onTooltipHostEscape($event)"
           />
