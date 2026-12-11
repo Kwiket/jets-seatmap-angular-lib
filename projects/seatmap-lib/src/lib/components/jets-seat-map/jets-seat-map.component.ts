@@ -204,24 +204,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    */
   focusedCell: ICellPos = { deckIdx: 0, rowIdx: 0, colIdx: 0 };
 
-  // ─── Hover tooltip "hoverable" delay (commit 8 / SC 1.4.13) ─────────────
-  /**
-   * Pending close timer id. Scheduled by `onSeatMouseLeave` /
-   * `onTooltipMouseLeave` and cancelled by `_showTooltip` or
-   * `onTooltipMouseEnter` so the user can move the cursor from the seat
-   * into the tooltip without it being yanked away.
-   *
-   * 300 ms covers a normal-pace cursor travel across the 12 px gap between
-   * seat and tooltip (`calculateTooltipData` in jets-seat-map.service.ts).
-   * A tighter window (e.g. 80 ms) was observed to drop the tooltip when a
-   * user crossed the gap slowly. WCAG SC 1.4.13 allows arbitrary "user can
-   * reach the content" delays as long as the close is dismissable, which
-   * it is via Escape / click-outside.
-   */
-  private _hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Delay (ms) before a hover-tooltip is auto-closed once the cursor leaves. */
-  private static readonly HOVER_CLOSE_DELAY_MS = 300;
-
   // ─── Tooltip dialog focus return (commit 11 / WCAG 2.4.3) ───────────────
   /**
    * The element that opened the tooltip (a seat `<div>` or list-row button).
@@ -337,6 +319,15 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   get hasAvailability(): boolean {
     return !!this.availability?.length;
+  }
+
+  /**
+   * React parity (TooltipGlobal.js `shouldHideButtons`): in hover mode on a
+   * non-touch device the tooltip shows no Cancel / Select buttons and is not
+   * a dialog; a click on the seat selects it instead.
+   */
+  get hideTooltipButtons(): boolean {
+    return !!this.resolvedConfig.tooltipOnHover && !getEnvironmentInfo().isTouchDevice;
   }
 
   /**
@@ -868,9 +859,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   ngOnDestroy(): void {
     this._flightId = null;
     this._teardownViewportWatcher();
-    // SC 1.4.13: cancel any pending hover-close so the timer can't fire
-    // against a destroyed view and emit a stray `activeTooltipChanged(null)`.
-    this._cancelHoverClose();
   }
 
   // ─── Alternative-view (list vs grid) — commit 13 ────────────────────────
@@ -1342,60 +1330,36 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // here the listener is always wired, so we gate the emit at this layer.
     if (!this.resolvedConfig.tooltipOnHover) return;
 
+    // React parity (JetsSeat.js `onMouseLeave`, SeatMap.js `onTooltipClose`):
+    // moving from the seat into the tooltip keeps it open and emits nothing;
+    // any other leave emits `seatMouseLeave` and, on non-touch devices,
+    // closes the tooltip at once.
+    const { seat, element, event } = payload;
+    if (this._isInsideTooltip((event as MouseEvent | undefined)?.relatedTarget)) return;
+
     // Emit the same enriched shape integrators see in tooltipRequested /
     // seatMouseClick — React-parity (JetsSeat.js routes both hover & click
     // through prepareSeatDataForEmit). Without this pass, mouseLeave would
     // hand back the raw internal seat (single-letter classType, numeric
     // price, missing passengerTypes/additionalProps).
-    const { seat, element, event } = payload;
     this.seatMouseLeave.emit({ seat: this._prepareSeatForEmit(seat), element, event });
 
-    if (!getEnvironmentInfo().isTouchDevice) {
-      // WCAG 2.1 SC 1.4.13 ("hoverable"): defer the close so a user moving
-      // the cursor from the seat into the tooltip body has time to reach
-      // it. `onTooltipMouseEnter` cancels the pending close; if the cursor
-      // misses the tooltip the timer fires and the tooltip vanishes.
-      this._scheduleHoverClose();
-    }
+    if (getEnvironmentInfo().isTouchDevice) return;
+    this.onTooltipClose();
   }
 
   /**
-   * Cursor (or focus, indirectly via :focus-within) entered the tooltip body.
-   * Cancel the pending hover-close timer set by `onSeatMouseLeave` so the
-   * tooltip stays put while the user is interacting with it (clicking on
-   * Select / Cancel / Close buttons).
-   */
-  onTooltipMouseEnter(): void {
-    this._cancelHoverClose();
-  }
-
-  /**
-   * Cursor left the tooltip body. Re-arm the same delayed close used by
-   * `onSeatMouseLeave` so moving the cursor off the tooltip (without going
-   * back to the seat) still dismisses it — matching the original "leaves on
-   * mouseleave" behaviour but with the grace window required by SC 1.4.13.
+   * Cursor left the tooltip body in hover mode: close at once, no event
+   * (React parity, TooltipGlobal.view.js `onMouseLeave`).
    */
   onTooltipMouseLeave(): void {
     if (!this.resolvedConfig.tooltipOnHover) return;
     if (getEnvironmentInfo().isTouchDevice) return;
-    this._scheduleHoverClose();
+    this.onTooltipClose();
   }
 
-  private _scheduleHoverClose(): void {
-    this._cancelHoverClose();
-    this._hoverCloseTimer = setTimeout(() => {
-      this._hoverCloseTimer = null;
-      this.activeTooltip = null;
-      this.activeTooltipChanged.emit(null);
-      this.cdr.markForCheck();
-    }, JetsSeatMapComponent.HOVER_CLOSE_DELAY_MS);
-  }
-
-  private _cancelHoverClose(): void {
-    if (this._hoverCloseTimer != null) {
-      clearTimeout(this._hoverCloseTimer);
-      this._hoverCloseTimer = null;
-    }
+  private _isInsideTooltip(target: EventTarget | null | undefined): boolean {
+    return !!(target as Element | null)?.closest?.('sm-jets-tooltip, .jets-seat-map__tooltip-host');
   }
 
   onSeatClick(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
@@ -1458,11 +1422,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // tooltip is dismissed (WCAG 2.4.3 Focus Order). Mirrors the standard
     // non-modal-dialog focus-return contract.
     this._lastTriggerElement = element;
-
-    // Re-entering a seat (or focus moving back) while a hover-close was
-    // pending must abort the close so we don't immediately tear down the
-    // tooltip we're about to open.
-    this._cancelHoverClose();
 
     const nextPassenger = this.seatmapService.getNextPassenger(this.passengersList);
 

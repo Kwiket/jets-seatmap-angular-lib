@@ -1402,6 +1402,39 @@ describe('JetsSeatMapComponent', () => {
       fixture.detectChanges();
     }
 
+    it('passes no buttons and no dialog mode to the tooltip when buttons are hidden (hover mode)', async () => {
+      await load(makeConfig({ wcag: { tooltipDialog: true } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      vi.spyOn(component, 'hideTooltipButtons', 'get').mockReturnValue(true);
+      openTooltip();
+
+      const tooltip = el('sm-jets-tooltip .jets-tooltip');
+      expect(tooltip).toBeTruthy();
+      expect(tooltip.querySelector('.jets-tooltip--btns-block')).toBeNull();
+      expect(tooltip.getAttribute('role')).toBeNull();
+    });
+
+    it('passes buttons and dialog mode to the tooltip in click mode', async () => {
+      await load(makeConfig({ wcag: { tooltipDialog: true } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      openTooltip();
+
+      const tooltip = el('sm-jets-tooltip .jets-tooltip');
+      expect(tooltip.querySelector('.jets-tooltip--btns-block')).toBeTruthy();
+      expect(tooltip.getAttribute('role')).toBe('dialog');
+      expect(tooltip.querySelector('.jets-tooltip--close-btn')).toBeNull();
+    });
+
+    it('passes showActions false to a custom tooltip when buttons are hidden', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltip: CustomTooltipComponent } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      vi.spyOn(component, 'hideTooltipButtons', 'get').mockReturnValue(true);
+      openTooltip();
+
+      const custom = fixture.debugElement.query(d => d.componentInstance instanceof CustomTooltipComponent);
+      expect((custom.componentInstance as CustomTooltipComponent).showActions).toBe(false);
+    });
+
     it('keeps the tooltip open after a real click on a custom seat', async () => {
       await load(makeConfig({ componentOverrides: { JetsSeat: CustomSeatComponent } }));
 
@@ -2041,130 +2074,95 @@ describe('JetsSeatMapComponent', () => {
       expect(activeChangedSpy).not.toHaveBeenCalled();
     });
 
-    it('opens/closes tooltip on hover when tooltipOnHover=true and non-touch', async () => {
-      vi.useFakeTimers();
+    function tooltipEl(): HTMLElement {
+      const host = document.createElement('sm-jets-tooltip');
+      const inner = document.createElement('div');
+      host.appendChild(inner);
+      return inner;
+    }
+
+    it('opens on hover and closes at once on leave, like React (non-touch)', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
 
       const tooltipSpy = vi.fn();
       component.tooltipRequested.subscribe(tooltipSpy);
-
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
       expect(tooltipSpy).toHaveBeenCalledTimes(1);
       expect(component.activeTooltip).toBeTruthy();
 
+      const leaveSpy = vi.fn();
       const closedSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
       component.activeTooltipChanged.subscribe(closedSpy);
       component.onSeatMouseLeave({
         seat: makeSeat(),
         element: document.createElement('div'),
+        event: new MouseEvent('mouseleave', { relatedTarget: document.body }),
       });
-      // SC 1.4.13: close is deferred so the cursor can land on the tooltip.
-      expect(component.activeTooltip).toBeTruthy();
-      vi.advanceTimersByTime(300);
+
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
       expect(component.activeTooltip).toBeNull();
       expect(closedSpy).toHaveBeenCalledWith(null);
-      vi.useRealTimers();
     });
 
-    it('hoverable: mouseenter on tooltip cancels pending close', async () => {
-      vi.useFakeTimers();
+    it('keeps the tooltip open and emits no seatMouseLeave when the pointer moves into the tooltip', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      expect(component.activeTooltip).toBeTruthy();
-
+      const leaveSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
       component.onSeatMouseLeave({
         seat: makeSeat(),
         element: document.createElement('div'),
+        event: new MouseEvent('mouseleave', { relatedTarget: tooltipEl() }),
       });
-      // Cursor lands on the tooltip before the close timer fires.
-      component.onTooltipMouseEnter();
-      vi.advanceTimersByTime(200);
+
+      expect(leaveSpy).not.toHaveBeenCalled();
       expect(component.activeTooltip).toBeTruthy();
-      vi.useRealTimers();
     });
 
-    it('hoverable: mouseleave on tooltip re-arms the deferred close', async () => {
-      vi.useFakeTimers();
+    it('closes at once with no seatMouseLeave when the pointer leaves the tooltip', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onTooltipMouseEnter();
-      expect(component.activeTooltip).toBeTruthy();
+      const leaveSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
+      component.onTooltipMouseLeave();
+
+      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('tooltip mouseleave does nothing in click mode', async () => {
+      applyTouchEnv(false);
+      component.config = makeConfig({ tooltipOnHover: false });
+      await ready();
+      component.onSeatClick({ seat: makeSeat(), element: document.createElement('div') });
 
       component.onTooltipMouseLeave();
       expect(component.activeTooltip).toBeTruthy();
-      vi.advanceTimersByTime(300);
-      expect(component.activeTooltip).toBeNull();
-      vi.useRealTimers();
     });
 
-    it('hoverable: re-entering a seat aborts a pending close', async () => {
-      vi.useFakeTimers();
+    it('hides tooltip buttons only in hover mode on a non-touch device', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      expect(component.hideTooltipButtons).toBe(true);
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      // Bounce back onto the seat — the pending close must be cancelled,
-      // otherwise the new tooltip would be torn down immediately.
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      vi.advanceTimersByTime(200);
-      expect(component.activeTooltip).toBeTruthy();
-      vi.useRealTimers();
-    });
+      component.config = makeConfig({ tooltipOnHover: false });
+      await ready();
+      expect(component.hideTooltipButtons).toBe(false);
 
-    it('hoverable: ngOnDestroy clears the pending close timer', async () => {
-      vi.useFakeTimers();
-      applyTouchEnv(false);
+      applyTouchEnv(true);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
-
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      const changedSpy = vi.fn();
-      component.activeTooltipChanged.subscribe(changedSpy);
-      component.ngOnDestroy();
-      vi.advanceTimersByTime(200);
-      // No stray activeTooltipChanged(null) emit after teardown.
-      expect(changedSpy).not.toHaveBeenCalled();
-      vi.useRealTimers();
+      expect(component.hideTooltipButtons).toBe(false);
     });
 
     it('tooltipOnHover=false on touch device — click still opens, hover does not', async () => {
@@ -2505,98 +2503,6 @@ describe('JetsSeatMapComponent', () => {
 
       expect(component.activeTooltip).toBeNull();
       expect(tooltipSpy).not.toHaveBeenCalled();
-    });
-
-    it('onSeatMouseLeave defers the close (SC 1.4.13 hoverable)', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      expect(component.activeTooltip).toBeTruthy();
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        // Tooltip must still be open immediately after mouseleave.
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(299);
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(2);
-        expect(component.activeTooltip).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('onTooltipMouseEnter cancels a pending close timer', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        // Cursor moves into the tooltip — cancel the pending close.
-        component.onTooltipMouseEnter();
-        vi.advanceTimersByTime(500);
-        // Tooltip should still be open because the timer was cancelled.
-        expect(component.activeTooltip).toBeTruthy();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('onTooltipMouseLeave re-schedules the deferred close', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        // Simulate cursor entering and then leaving the tooltip body.
-        component.onTooltipMouseEnter();
-        component.onTooltipMouseLeave();
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(301);
-        expect(component.activeTooltip).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('ngOnDestroy clears a pending hover-close timer', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        const closedSpy = vi.fn();
-        component.activeTooltipChanged.subscribe(closedSpy);
-        component.ngOnDestroy();
-        vi.advanceTimersByTime(500);
-        // The timer must have been cleared — no stray emit after destroy.
-        expect(closedSpy).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
     });
   });
 });

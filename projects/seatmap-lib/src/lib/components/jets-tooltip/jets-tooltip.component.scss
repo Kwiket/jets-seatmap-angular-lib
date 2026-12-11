@@ -78,25 +78,6 @@
   font-family: inherit;
 }
 
-.jets-tooltip--close-btn {
-  background: none;
-  border: none;
-  // UA stylesheet sets `button { font-family: ... }`, breaking the cascade
-  // from .jets-tooltip / .jets-seat-map. Re-establish inheritance so
-  // colorTheme.fontFamily reaches the close button glyph.
-  font-family: inherit;
-  cursor: pointer;
-  padding: 2px;
-  margin-left: 8px;
-  color: #999;
-  line-height: 1;
-  flex-shrink: 0;
-
-  &:hover {
-    color: #333;
-  }
-}
-
 .jets-tooltip--header-price {
   font-size: 16px;
   font-weight: 700;

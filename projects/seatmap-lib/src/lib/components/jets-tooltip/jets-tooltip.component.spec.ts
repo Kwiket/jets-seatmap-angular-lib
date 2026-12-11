@@ -789,24 +789,22 @@ describe('JetsTooltipComponent', () => {
       expect(outer.hasAttribute('aria-describedby')).toBe(false);
     });
 
-    it('close button aria-label is localised via LOCALES_MAP for non-English locales', () => {
-      // RU locale defines close: 'Закрыть'.
-      component.data = makeTooltipData({ lang: 'RU' as any });
+    it('renders no close (x) button, like the React tooltip', () => {
+      component.data = makeTooltipData();
       fixture.detectChanges();
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLElement;
-      expect(closeBtn.getAttribute('aria-label')).toBe('Закрыть');
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--close-btn')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--header button')).toBeNull();
     });
 
-    it('close button aria-label falls back to English when the locale is missing the key', () => {
-      // Force an unknown locale so LOCALES_MAP[lang] is undefined and the
-      // fallback chain (`|| 'Close'`) kicks in. We do NOT edit constants.ts —
-      // the English fallback inline is the safety net (commit 17 will backfill).
-      component.data = makeTooltipData({ lang: 'XX' as any });
+    it('Cancel button still emits close', () => {
+      component.data = makeTooltipData();
       fixture.detectChanges();
+      const spy = vi.fn();
+      component.close.subscribe(spy);
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLElement;
-      expect(closeBtn.getAttribute('aria-label')).toBe('Close');
+      (fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement).click();
+      expect(spy).toHaveBeenCalledTimes(1);
     });
 
     it('auto-focuses the Select button (primary action) on view init when seat has no passenger', async () => {
@@ -853,15 +851,19 @@ describe('JetsTooltipComponent', () => {
       document.body.removeChild(sentinel);
     });
 
-    it('auto-focuses the × close button when the seat has no action buttons', async () => {
+    it('keeps focus where it was when the seat has no action buttons', async () => {
+      const sentinel = document.createElement('button');
+      document.body.appendChild(sentinel);
+      sentinel.focus();
+
       component.data = makeTooltipData();
       component.showActions = false;
       fixture.detectChanges();
       await new Promise(resolve => setTimeout(resolve, 0));
       await fixture.whenStable();
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLButtonElement;
-      expect(document.activeElement).toBe(closeBtn);
+      expect(document.activeElement).toBe(sentinel);
+      document.body.removeChild(sentinel);
     });
 
     it('ArrowLeft / ArrowRight rove focus between the dialog buttons', () => {
