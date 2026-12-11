@@ -49,7 +49,7 @@ import {
 import { getWcagFlags, TResolvedWcagFlags } from '../../utils/wcag-flags';
 import { getNativeRowHeight } from '../../utils/cabin-utils';
 import { getEnvironmentInfo } from '../../services/environment.service';
-import { JetsSeatMapService } from '../../services/jets-seat-map.service';
+import { JetsSeatMapService, clearPassengerSeatsOnUnavailable } from '../../services/jets-seat-map.service';
 import { SeatGridNavigationService, ICellPos } from '../../services/seat-grid-navigation.service';
 import { JetsSeatMapPreparerService } from '../../services/jets-seat-map-preparer.service';
 import { JetsDeckComponent } from '../jets-deck/jets-deck.component';
@@ -756,6 +756,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // as it is; `[]` is applied and makes every seat unavailable.
     if (changes['availability'] && !changes['availability'].firstChange && this.isSeatMapInited && this.availability) {
       this.content = this.seatmapService.setAvailabilityHandler(this.content, this.availability, this.resolvedConfig);
+      // React parity (SeatMap.js:390): passengers are applied again. The
+      // current list is used, so hosts that do not pass `passengers` back
+      // after a select keep their seats.
+      this._setPassengers(this.passengersList);
       this.activeTooltip = null;
       this.activeTooltipChanged.emit(null);
       this.legendReady.emit(this.legendItems);
@@ -1144,7 +1148,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       const lateList = this.seatmapService.addAbbrToPassengers(this.passengers);
       if (lateList?.length) {
         content = this.seatmapService.setPassengersHandler(content, lateList);
-        this.passengersList = lateList;
+        this.passengersList = clearPassengerSeatsOnUnavailable(content, lateList);
       }
       this.content = content;
       this.media = result.media || null;
@@ -1309,10 +1313,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private _applyPassengers(): void {
-    this.passengersList = this.seatmapService.addAbbrToPassengers(this.passengers);
-    this.content = this.seatmapService.setPassengersHandler(this.content, this.passengersList);
+    this._setPassengers(this.seatmapService.addAbbrToPassengers(this.passengers));
     this.activeTooltip = null;
     this.cdr.markForCheck();
+  }
+
+  private _setPassengers(list: IPassenger[]): void {
+    this.content = this.seatmapService.setPassengersHandler(this.content, list);
+    this.passengersList = clearPassengerSeatsOnUnavailable(this.content, list);
   }
 
   onSeatMouseEnter(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
