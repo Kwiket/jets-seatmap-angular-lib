@@ -1,8 +1,25 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, Type } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  EventEmitter,
+  Input,
+  OnChanges,
+  Output,
+  SimpleChanges,
+  Type,
+} from '@angular/core';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
 import { ISeatData, IRowData, IColorTheme } from '../../types';
-import { DEFAULT_LANG } from '../../constants';
+import { DEFAULT_LANG, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP, LOCALES_MAP } from '../../constants';
+import { buildSeatAriaLabel, computeSeatPosition } from '../../utils/a11y';
 import { JetsSeatComponent } from '../jets-seat/jets-seat.component';
+
+/** Screen reader name and state of one seat, built when grid semantics are on. */
+interface ISeatA11y {
+  label: string;
+  selected: boolean | null;
+  disabled: boolean;
+}
 
 @Component({
   selector: 'sm-jets-row',
@@ -17,6 +34,7 @@ import { JetsSeatComponent } from '../jets-seat/jets-seat.component';
     <div class="jets-row" [class.jets-row--has-offset]="row.topOffset != null" [style.margin-top.px]="rowMarginTop">
       <div class="jets-row__seats">
         @for (seat of row.seats; track seat.id; let i = $index) {
+          @let a11y = seatA11y[i];
           @if (seatOverride) {
             <ng-container
               *ngComponentOutlet="
@@ -27,9 +45,9 @@ import { JetsSeatComponent } from '../jets-seat/jets-seat.component';
                   showPrice: showPrice,
                   currencyOverride: currencyOverride,
                   scale: scale,
-                  ariaLabel: ariaLabel,
-                  ariaSelected: ariaSelected,
-                  ariaDisabled: ariaDisabled,
+                  ariaLabel: a11y ? a11y.label : ariaLabel,
+                  ariaSelected: a11y ? a11y.selected : ariaSelected,
+                  ariaDisabled: a11y ? a11y.disabled : ariaDisabled,
                   rovingTabindex: rovingTabindex,
                   colIndex: i + 1,
                   rowIndex: rowIndex,
@@ -45,9 +63,9 @@ import { JetsSeatComponent } from '../jets-seat/jets-seat.component';
               [showPrice]="showPrice"
               [currencyOverride]="currencyOverride"
               [scale]="scale"
-              [ariaLabel]="ariaLabel"
-              [ariaSelected]="ariaSelected"
-              [ariaDisabled]="ariaDisabled"
+              [ariaLabel]="a11y ? a11y.label : ariaLabel"
+              [ariaSelected]="a11y ? a11y.selected : ariaSelected"
+              [ariaDisabled]="a11y ? a11y.disabled : ariaDisabled"
               [rovingTabindex]="rovingTabindex"
               [colIndex]="i + 1"
               [rowIndex]="rowIndex"
@@ -80,7 +98,7 @@ import { JetsSeatComponent } from '../jets-seat/jets-seat.component';
     `,
   ],
 })
-export class JetsRowComponent {
+export class JetsRowComponent implements OnChanges {
   @Input() row!: IRowData;
   @Input() colorTheme?: IColorTheme;
   /** Forwarded to `JetsSeatComponent` — selects WCAG vs LEGACY palette fallback. */
@@ -110,6 +128,13 @@ export class JetsRowComponent {
   @Input() rowIndex?: number;
   /** Language tag forwarded to seat for non-seat aria-labels (commit 6). */
   @Input() lang: string = DEFAULT_LANG;
+  /**
+   * `config.wcag.gridSemantics`. When true, each real seat gets its own
+   * `aria-label`, `aria-selected` and `aria-disabled` (same rules as the React
+   * lib); the row-level `ariaLabel` / `ariaSelected` / `ariaDisabled` inputs
+   * are then used only for non-seat cells.
+   */
+  @Input() gridSemantics = false;
   @Output() seatClick = new EventEmitter<{
     seat: ISeatData;
     element: HTMLElement;
@@ -125,6 +150,33 @@ export class JetsRowComponent {
     element: HTMLElement;
     event?: Event;
   }>();
+
+  /** Per-seat screen reader name and state, by seat index; `null` for non-seat cells or when grid semantics are off. */
+  seatA11y: Array<ISeatA11y | null> = [];
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['row'] || changes['lang'] || changes['gridSemantics']) {
+      this.seatA11y = this._buildSeatA11y();
+    }
+  }
+
+  private _buildSeatA11y(): Array<ISeatA11y | null> {
+    if (!this.gridSemantics || !this.row) return [];
+    const locale = LOCALES_MAP[this.lang] ?? LOCALES_MAP[DEFAULT_LANG] ?? {};
+    return this.row.seats.map(seat => {
+      if (seat.type !== ENTITY_TYPE_MAP.seat) return null;
+      const isSelected =
+        seat.status === ENTITY_STATUS_MAP.selected ||
+        seat.status === ENTITY_STATUS_MAP.preferred ||
+        seat.status === ENTITY_STATUS_MAP.extra;
+      const isInteractive = isSelected || seat.status === ENTITY_STATUS_MAP.available;
+      return {
+        label: buildSeatAriaLabel(seat, computeSeatPosition(seat, this.row), locale),
+        selected: isInteractive ? isSelected : null,
+        disabled: !isInteractive,
+      };
+    });
+  }
 
   /**
    * Margin-top that positions this row so its top is at topOffset × scale

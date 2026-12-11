@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { JetsDeckComponent } from './jets-deck.component';
+import { JetsRowComponent } from '../jets-row/jets-row.component';
 import { IDeckData, ISeatData } from '../../types';
 import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../../constants';
 
@@ -82,6 +84,14 @@ describe('JetsDeckComponent', () => {
     expect(leaveSpy).toHaveBeenCalledWith(payload);
   });
 
+  it('should forward gridSemantics to each row', () => {
+    fixture.componentRef.setInput('gridSemantics', true);
+    fixture.detectChanges();
+    const rows = fixture.debugElement.queryAll(By.directive(JetsRowComponent));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(r => (r.componentInstance as JetsRowComponent).gridSemantics === true)).toBe(true);
+  });
+
   it('should forward seatOverride to the row component', () => {
     // Identity-only check; we do not detectChanges here because NgComponentOutlet
     // would try to instantiate the bare class.
@@ -101,7 +111,10 @@ describe('JetsDeckComponent', () => {
         rows: [
           { id: 'r1', seats: [makeSeat({ id: 's1' }), makeSeat({ id: 's2' }), makeSeat({ id: 's3' })] },
           { id: 'r2', seats: [makeSeat({ id: 's4' }), makeSeat({ id: 's5' })] },
-          { id: 'r3', seats: [makeSeat({ id: 's6' }), makeSeat({ id: 's7' }), makeSeat({ id: 's8' }), makeSeat({ id: 's9' })] },
+          {
+            id: 'r3',
+            seats: [makeSeat({ id: 's6' }), makeSeat({ id: 's7' }), makeSeat({ id: 's8' }), makeSeat({ id: 's9' })],
+          },
         ],
         number: 1,
         scale: 1,
