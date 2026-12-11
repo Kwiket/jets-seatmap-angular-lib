@@ -150,6 +150,35 @@ describe('JetsTooltipComponent', () => {
       expect(fixture.nativeElement.querySelector('.jets-tooltip--header-price')).toBeNull();
       expect(fixture.nativeElement.textContent).not.toContain('undefined');
     });
+
+    it('shows the host price from passenger.seat.price as is on a held seat (React parity)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          number: '13A',
+          price: 29,
+          currency: 'USD',
+          passenger: { id: 'p1', passengerLabel: 'John', seat: { seatLabel: '13A', price: 'EUR 50' as any } },
+        }),
+      });
+      fixture.detectChanges();
+      const prices = fixture.nativeElement.querySelectorAll('.jets-tooltip--header-price');
+      expect(prices.length).toBe(1);
+      expect(prices[0].textContent.trim()).toBe('EUR 50');
+    });
+
+    it('keeps the seat price when the held seat passenger has no price', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          number: '13A',
+          price: 29,
+          currency: 'USD',
+          passenger: { id: 'p1', passengerLabel: 'John', seat: { seatLabel: '13A' } as any },
+        }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent?.trim()).toBe('USD 29');
+    });
   });
 
   // ─── Amenities ─────────────────────────────────────────────────────────
@@ -387,6 +416,19 @@ describe('JetsTooltipComponent', () => {
 
       const label = fixture.nativeElement.querySelector('.jets-tooltip--dim-label');
       expect(label?.textContent?.trim()).toBe('Pitch');
+    });
+
+    it('is not hidden by hiddenSeatFeatures; features still are (React parity)', () => {
+      component.hiddenSeatFeatures = ['pitch', 'nearGalley'];
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          features: [{ title: 'Near galley', icon: '<svg></svg>', value: null, key: 'nearGalley' }],
+          measurements: [{ title: 'Pitch', icon: '<svg></svg>', value: '32"', key: 'pitch' }],
+        }),
+      });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelectorAll('.jets-tooltip--dimension').length).toBe(1);
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--amenity')).toBeNull();
     });
   });
 
@@ -953,6 +995,27 @@ describe('JetsTooltipComponent', () => {
 
       const slot = fixture.nativeElement.querySelector('.jets-tooltip--header-passenger');
       expect(slot?.textContent?.trim()).toBe('John');
+    });
+
+    it('shows "Passenger <id>" for a held seat when the passenger has no label (React parity)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'], passenger: { id: 'p1', abbr: 'P1' } }),
+      });
+      fixture.detectChanges();
+
+      const slot = fixture.nativeElement.querySelector('.jets-tooltip--header-passenger');
+      expect(slot?.textContent?.trim()).toBe('Passenger p1');
+    });
+
+    it('localizes the "Passenger <id>" line (RU)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passenger: { id: 'p1', abbr: 'P1' } }),
+        lang: 'RU' as any,
+      });
+      fixture.detectChanges();
+
+      const slot = fixture.nativeElement.querySelector('.jets-tooltip--header-passenger');
+      expect(slot?.textContent?.trim()).toBe('Пассажир p1');
     });
 
     it('localizes the restriction line (DE)', () => {

@@ -24,14 +24,16 @@ function makeContent(): IDeckData[] {
   return [
     {
       rows: [
-        { id: 'r1', name: '1', seats: [
-          makeSeat({ id: 's-1a', letter: 'A', number: '1A', price: 30 }),
-          makeSeat({ id: 's-1b', letter: 'B', number: '1B', price: 10, type: ENTITY_TYPE_MAP.aisle }),
-          makeSeat({ id: 's-1c', letter: 'C', number: '1C', price: 20 }),
-        ]},
-        { id: 'r2', name: '2', seats: [
-          makeSeat({ id: 's-2a', letter: 'A', number: '2A', price: 5 }),
-        ]},
+        {
+          id: 'r1',
+          name: '1',
+          seats: [
+            makeSeat({ id: 's-1a', letter: 'A', number: '1A', price: 30 }),
+            makeSeat({ id: 's-1b', letter: 'B', number: '1B', price: 10, type: ENTITY_TYPE_MAP.aisle }),
+            makeSeat({ id: 's-1c', letter: 'C', number: '1C', price: 20 }),
+          ],
+        },
+        { id: 'r2', name: '2', seats: [makeSeat({ id: 's-2a', letter: 'A', number: '2A', price: 5 })] },
       ],
       number: 1,
       scale: 1,
@@ -69,17 +71,15 @@ describe('JetsSeatListComponent', () => {
   });
 
   it('Row column shows the numeric row, not the internal row id', () => {
-    const firstRowCell = (fixture.nativeElement as HTMLElement).querySelector(
-      'tbody tr .jets-seat-list__col-row'
-    );
+    const firstRowCell = (fixture.nativeElement as HTMLElement).querySelector('tbody tr .jets-seat-list__col-row');
     // Seat '1A' → row '1' (never 'r1' / 'row-0').
     expect(firstRowCell?.textContent?.trim()).toBe('1');
   });
 
   it('has no separate Price or Status column (merged into the action button)', () => {
-    const headers = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('thead th')
-    ).map(th => th.textContent?.trim());
+    const headers = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('thead th')).map(th =>
+      th.textContent?.trim()
+    );
     expect(headers).not.toContain('Price');
     expect(headers).not.toContain('Status');
   });
@@ -87,7 +87,9 @@ describe('JetsSeatListComponent', () => {
   it('unavailable seat renders a disabled "Unavailable" button instead of Select', () => {
     component.content = [
       {
-        rows: [{ id: 'r', name: '9', seats: [makeSeat({ id: 'u', number: '9A', status: ENTITY_STATUS_MAP.unavailable })] }],
+        rows: [
+          { id: 'r', name: '9', seats: [makeSeat({ id: 'u', number: '9A', status: ENTITY_STATUS_MAP.unavailable })] },
+        ],
         number: 1,
         scale: 1,
       },
@@ -102,10 +104,16 @@ describe('JetsSeatListComponent', () => {
   it('paid available seat shows the price on the Select button, free seats show "Select"', () => {
     component.content = [
       {
-        rows: [{ id: 'r', name: '9', seats: [
-          makeSeat({ id: 'paid', number: '9A', price: 33, currency: 'USD' }),
-          makeSeat({ id: 'free', number: '9B', price: 0 }),
-        ]}],
+        rows: [
+          {
+            id: 'r',
+            name: '9',
+            seats: [
+              makeSeat({ id: 'paid', number: '9A', price: 33, currency: 'USD' }),
+              makeSeat({ id: 'free', number: '9B', price: 0 }),
+            ],
+          },
+        ],
         number: 1,
         scale: 1,
       },
@@ -115,14 +123,64 @@ describe('JetsSeatListComponent', () => {
     const btns = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('tbody tr button')
     ).map(b => b.textContent?.trim());
-    expect(btns[0]).toBe('USD33');
+    expect(btns[0]).toBe('USD 33');
     expect(btns[1]).toBe('Select');
   });
 
+  function buttonLabels(seats: ISeatData[]): (string | undefined)[] {
+    component.content = [{ rows: [{ id: 'r', name: '9', seats }], number: 1, scale: 1 }];
+    fixture.componentRef.setInput('isSelectAvailable', true);
+    fixture.detectChanges();
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('tbody tr button')
+    ).map(b => b.textContent?.trim());
+  }
+
+  it('config.currencySign wins over the seat currency in the price label (React parity)', () => {
+    fixture.componentRef.setInput('currencySign', '€');
+    expect(buttonLabels([makeSeat({ id: 'p', number: '9A', price: 29, currency: 'USD' })])).toEqual(['€ 29']);
+  });
+
+  it('price without any currency shows the bare number, never "undefined"', () => {
+    expect(buttonLabels([makeSeat({ id: 'p', number: '9A', price: 29, currency: undefined })])).toEqual(['29']);
+  });
+
+  it('seat without a price shows "Select"', () => {
+    expect(buttonLabels([makeSeat({ id: 'p', number: '9A', price: undefined, currency: undefined })])).toEqual([
+      'Select',
+    ]);
+  });
+
+  it('cabin cell shows the full class name on every row, whatever customCabinTitles say (React parity)', () => {
+    component.content = [
+      {
+        rows: [
+          { id: 'r1', name: '1', cabinTitle: 'Biz', seats: [makeSeat({ id: 'b1', number: '1A', classCode: 'B' })] },
+          { id: 'r2', name: '2', seats: [makeSeat({ id: 'b2', number: '2A', classCode: 'B' })] },
+          {
+            id: 'r3',
+            name: '20',
+            cabinTitle: 'Premium',
+            seats: [makeSeat({ id: 'p1', number: '20A', classCode: 'P' })],
+          },
+          { id: 'r4', name: '30', seats: [makeSeat({ id: 'e1', number: '30A', classCode: 'E' })] },
+          { id: 'r5', name: '31', seats: [makeSeat({ id: 'x1', number: '31A', classCode: 'X' })] },
+        ],
+        number: 1,
+        scale: 1,
+      },
+    ];
+    fixture.detectChanges();
+    const cabins = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')).map(tr =>
+      tr.querySelectorAll('td')[2].textContent?.trim()
+    );
+    expect(cabins).toEqual(['Business', 'Business', 'Premium economy', 'Economy', 'X']);
+  });
+
   it('hides the Features column when no seat carries features', () => {
-    const headers = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('thead th')
-    ).map(th => th.textContent?.trim());
+    const headers = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('thead th')).map(th =>
+      th.textContent?.trim()
+    );
     expect(headers).not.toContain('Features');
   });
 
@@ -141,9 +199,9 @@ describe('JetsSeatListComponent', () => {
       },
     ];
     fixture.detectChanges();
-    const headers = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('thead th')
-    ).map(th => th.textContent?.trim());
+    const headers = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('thead th')).map(th =>
+      th.textContent?.trim()
+    );
     expect(headers).toContain('Features');
   });
 
@@ -179,9 +237,7 @@ describe('JetsSeatListComponent', () => {
     component.seatSelected.subscribe(spy);
     fixture.componentRef.setInput('isSelectAvailable', true);
     fixture.detectChanges();
-    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-      'tbody tr button'
-    );
+    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('tbody tr button');
     buttons[0].click();
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][0].id).toBe('s-1a');
@@ -190,9 +246,7 @@ describe('JetsSeatListComponent', () => {
   it('Unselect click emits seatUnselected when a seat carries a passenger', () => {
     component.content = [
       {
-        rows: [{ id: 'r1', name: '1', seats: [
-          makeSeat({ id: 's-1a', passenger: { id: 'p1', abbr: 'JD' } }),
-        ]}],
+        rows: [{ id: 'r1', name: '1', seats: [makeSeat({ id: 's-1a', passenger: { id: 'p1', abbr: 'JD' } })] }],
         number: 1,
         scale: 1,
       },
@@ -216,9 +270,9 @@ describe('JetsSeatListComponent', () => {
   it('sortKey = priceAsc orders rows by price ascending', () => {
     component.sortKey = 'priceAsc';
     fixture.detectChanges();
-    const cells = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')
-    ).map((tr) => tr.querySelector('td:nth-child(2)')?.textContent?.trim());
+    const cells = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')).map(tr =>
+      tr.querySelector('td:nth-child(2)')?.textContent?.trim()
+    );
     // Real seats: 1A (30), 1C (20), 2A (5). Asc → 2A, 1C, 1A.
     expect(cells).toEqual(['2A', '1C', '1A']);
   });
