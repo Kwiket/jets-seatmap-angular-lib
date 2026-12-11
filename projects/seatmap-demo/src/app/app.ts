@@ -327,12 +327,12 @@ export class App {
 
   onSeatMouseLeave(data: ISeatMouseLeaveData): void {
     console.log('Seat mouse leave: ', data);
-    this.addLog('mouseLeave', `Mouse leave seat ${data.seat?.number ?? '?'}`);
+    this.addLog('mouseLeave', `Mouse leave seat ${data.seat?.label ?? '?'}`);
   }
 
   onSeatMouseClick(data: ISeatMouseClickData): void {
     console.log('Seat mouse click: ', data);
-    this.addLog('mouseClick', `Mouse click seat ${data.seat?.number ?? '?'}`);
+    this.addLog('mouseClick', `Mouse click seat ${data.seat?.label ?? '?'}`);
   }
 
   onAvailabilityApplied(data: IExistingSeatsLabelsInfo): void {
@@ -354,7 +354,7 @@ export class App {
     if (typeof window !== 'undefined') {
       (window as Window & { __lastTooltipRequest?: unknown }).__lastTooltipRequest = data;
     }
-    this.addLog('tooltip', `Tooltip requested for seat ${data.seat?.number ?? '?'}`);
+    this.addLog('tooltip', `Tooltip requested for seat ${data.seat?.label ?? '?'}`);
   }
 
   onLoadError(message: string): void {
