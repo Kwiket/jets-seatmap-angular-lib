@@ -689,6 +689,24 @@ describe('JetsSeatMapService', () => {
       expect(result[0].abbr).toBe('AM');
     });
 
+    it('should take the first 2 letters, upper-cased, of a one-word label (React parity)', () => {
+      const result = service.addAbbrToPassengers([makePassenger({ passengerLabel: 'John' })]);
+      expect(result[0].abbr).toBe('JO');
+    });
+
+    it('should keep the case of initials of a multi-word label (React parity)', () => {
+      const result = service.addAbbrToPassengers([makePassenger({ passengerLabel: 'john snow' })]);
+      expect(result[0].abbr).toBe('js');
+    });
+
+    it('should number unlabelled passengers by position', () => {
+      const result = service.addAbbrToPassengers([
+        makePassenger({ id: 'a', passengerLabel: undefined }),
+        makePassenger({ id: 'b', passengerLabel: undefined }),
+      ]);
+      expect(result.map(p => p.abbr)).toEqual(['P1', 'P2']);
+    });
+
     it('should return empty array for undefined input', () => {
       expect(service.addAbbrToPassengers(undefined)).toEqual([]);
     });

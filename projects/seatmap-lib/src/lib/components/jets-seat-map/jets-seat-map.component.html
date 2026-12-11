@@ -105,6 +105,7 @@
           [colorTheme]="resolvedConfig.colorTheme"
           [showActions]="hasAvailability"
           [isSelectAvailable]="isSelectAvailable"
+          [currencySign]="resolvedConfig.currencySign || ''"
           (seatSelected)="onTooltipSelect($event)"
           (seatUnselected)="onTooltipUnselect($event)"
         />

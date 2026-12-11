@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IColorTheme, IDeckData, IRowData, ISeatData, ISeatFeature, TLang } from '../../types';
-import { LOCALES_MAP } from '../../constants';
+import { CLASS_CODE_MAP, LOCALES_MAP } from '../../constants';
 import { computeSeatPosition, TSeatPosition } from '../../utils/a11y';
 
 /**
@@ -51,6 +51,8 @@ export class JetsSeatListComponent {
   @Input() colorTheme?: IColorTheme;
   @Input() showActions = true;
   @Input() isSelectAvailable = false;
+  /** `config.currencySign`: wins over the seat's own currency in price labels (React parity). */
+  @Input() currencySign = '';
 
   @Output() seatSelected = new EventEmitter<ISeatData>();
   @Output() seatUnselected = new EventEmitter<ISeatData>();
@@ -132,12 +134,19 @@ export class JetsSeatListComponent {
     return titles.length ? titles.join(', ') : '—';
   }
 
+  /** React parity (SeatList.js:334): full class name on every row ("Business"), not the code. */
+  cabinLabel(seat: ISeatData): string {
+    const code = seat.classCode ?? '';
+    return CLASS_CODE_MAP[code] || code || '—';
+  }
+
+  /** React parity (service.js:92-98, SeatList.js:87-91): "<currency> <price>", e.g. "USD 29". */
   priceLabel(seat: ISeatData): string {
     const loc = this._locale();
     if (seat.price == null) return '—';
     if (seat.price === 0) return loc['free'] || 'free';
-    const currency = (seat.currency ?? '').trim();
-    return currency ? `${currency}${seat.price}` : String(seat.price);
+    const currency = (this.currencySign || seat.currency || '').trim();
+    return currency ? `${currency} ${seat.price}` : String(seat.price);
   }
 
   /** A seat the user can never select (no availability for it). */
@@ -152,7 +161,7 @@ export class JetsSeatListComponent {
   /**
    * Label for the (enabled) Select button — encodes availability + price in
    * one control so a separate Status / Price column isn't needed:
-   *   - paid seat  → the formatted price (e.g. 'USD33');
+   *   - paid seat  -> the formatted price (e.g. 'USD 33');
    *   - free / unpriced seat → the plain "Select" word.
    * Unavailable seats never reach this — they render a disabled
    * `unavailableLabel` button instead.

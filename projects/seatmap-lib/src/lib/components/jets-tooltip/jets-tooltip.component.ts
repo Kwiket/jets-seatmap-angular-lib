@@ -98,12 +98,13 @@ let _tooltipDialogUid = 0;
                 <span [id]="headerTitleId"
                   >{{ data.seat.name || data.seat.rowName || getClassType() }} {{ data.seat.number }}</span
                 >
-                @if (hasNumericPrice() && getNumericPrice() > 0) {
+                @if (hostPrice) {
+                  <span class="jets-tooltip--header-price">{{ hostPrice }}</span>
+                } @else if (hasNumericPrice() && getNumericPrice() > 0) {
                   <span class="jets-tooltip--header-price"
                     >{{ resolvedCurrency }}{{ currencySeparator }}{{ getNumericPrice() }}</span
                   >
-                }
-                @if (getNumericPrice() === 0) {
+                } @else if (getNumericPrice() === 0) {
                   <span class="jets-tooltip--header-price">Free</span>
                 }
                 @if (!sidePanel) {
@@ -131,13 +132,9 @@ let _tooltipDialogUid = 0;
                   </button>
                 }
               </div>
-              @if (data.seat.passenger?.passengerLabel) {
+              @if (passengerLine) {
                 <div class="jets-tooltip--header-passenger">
-                  {{ data.seat.passenger!.passengerLabel }}
-                </div>
-              } @else if (restrictionsLabel) {
-                <div class="jets-tooltip--header-passenger">
-                  {{ restrictionsLabel }}
+                  {{ passengerLine }}
                 </div>
               }
             </div>
@@ -375,7 +372,8 @@ export class JetsTooltipComponent implements AfterViewInit {
 
   /** Seat dimensions (pitch, width, recline) — comes pre-split from the preparer. */
   get dimensions(): ISeatFeature[] {
-    return (this.data.seat.measurements || []).filter(f => !this.isFeatureHidden(f));
+    // React parity (TooltipGlobal.js:249): `hiddenSeatFeatures` hides features only, never measurements.
+    return this.data.seat.measurements || [];
   }
 
   /**
@@ -401,6 +399,25 @@ export class JetsTooltipComponent implements AfterViewInit {
    * The slot is shared with `data.seat.passenger.passengerLabel` — when a
    * passenger is assigned, the label wins (React `passengerLabel || restrictionsLabel`).
    */
+  /**
+   * React parity (TooltipGlobal.js:235-238, 275): for a held seat the
+   * passenger's label, else "Passenger <id>" (localized); for a free seat the
+   * restriction text.
+   */
+  get passengerLine(): string {
+    const passenger = this.data?.seat?.passenger;
+    if (passenger) return passenger.passengerLabel || `${this.locale['passenger']} ${passenger.id}`;
+    return this.restrictionsLabel;
+  }
+
+  /**
+   * React parity (service.js:150): a price the host passes in
+   * `passenger.seat.price` is shown as is in the header of the held seat.
+   */
+  get hostPrice(): string | number | undefined {
+    return this.data?.seat?.passenger?.seat?.price || undefined;
+  }
+
   get restrictionsLabel(): string {
     const passengerTypes = this.data?.seat?.passengerTypes;
     if (!passengerTypes?.length) return '';
@@ -611,9 +628,7 @@ export class JetsTooltipComponent implements AfterViewInit {
    * Select / Unselect). Drives the auto-focus fallback and arrow-key roving.
    */
   private _focusableButtons(): HTMLButtonElement[] {
-    return Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
-    );
+    return Array.from(this.host.nativeElement.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
   }
 
   /**

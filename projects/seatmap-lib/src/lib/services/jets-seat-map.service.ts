@@ -50,6 +50,22 @@ function buildPassengerSeat(seat: ISeatData): IPassenger['seat'] {
 }
 
 /**
+ * React parity (service.js:209-226): badge letters. No label -> `P{n}`; one
+ * word -> first 2 letters upper-cased ("John" -> "JO"); 2+ words -> first
+ * letters of the first 2 words, case kept ("John Snow" -> "JS").
+ */
+function getPassengerAbbr(label: string | undefined, index: number): string {
+  if (!label) return `P${index}`;
+  const words = label.split(' ');
+  return words.length > 1
+    ? words
+        .slice(0, 2)
+        .map(w => w[0] ?? '')
+        .join('')
+    : label.substring(0, 2).toUpperCase();
+}
+
+/**
  * React parity (service.js:152-153): a passenger whose seat is unavailable
  * loses that seat. React sets `passenger.seat = null` in place; here the
  * passenger is copied without `seat` (as on unselect), inputs stay untouched.
@@ -348,14 +364,7 @@ export class JetsSeatMapService {
     if (!passengers?.length) return [];
     return passengers.map((p, index) => ({
       ...p,
-      abbr: p.passengerLabel
-        ? p.passengerLabel
-            .split(' ')
-            .map(w => w[0])
-            .join('')
-            .toUpperCase()
-            .slice(0, 2)
-        : `P${index + 1}`,
+      abbr: getPassengerAbbr(p.passengerLabel, index + 1),
     }));
   }
 
