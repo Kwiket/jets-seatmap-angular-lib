@@ -152,7 +152,8 @@ function seatName(seat: ISeatData): string {
 function hasFeatureMatching(seat: ISeatData, predicate: (f: ISeatFeature) => boolean): boolean {
   const lists: Array<ISeatFeature[] | undefined> = [seat.features, seat.additionalProps, seat.measurements];
   for (const list of lists) {
-    if (!list) continue;
+    // Skip anything that is not an array (e.g. a raw features map) so building the label never throws.
+    if (!Array.isArray(list)) continue;
     for (const feature of list) {
       if (predicate(feature)) return true;
     }

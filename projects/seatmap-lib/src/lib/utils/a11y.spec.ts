@@ -161,9 +161,7 @@ describe('buildSeatAriaLabel', () => {
   it('supports the `{type}` placeholder in the restriction template', () => {
     const locale = { ...EN, seatRestrictedFor: 'reserved for non-{type} passengers' };
     const seat = makeSeat({ passengerTypes: ['INF'] });
-    expect(buildSeatAriaLabel(seat, 'window', locale)).toBe(
-      '14C, window, reserved for non-infant passengers'
-    );
+    expect(buildSeatAriaLabel(seat, 'window', locale)).toBe('14C, window, reserved for non-infant passengers');
   });
 
   it('falls back to the key when a locale entry is missing', () => {
@@ -175,5 +173,10 @@ describe('buildSeatAriaLabel', () => {
   it('uses the synthesised row+letter name when `number` is missing', () => {
     const seat = makeSeat({ number: undefined, rowName: '7', letter: 'F' });
     expect(buildSeatAriaLabel(seat, 'window', EN)).toBe('7F, window, available');
+  });
+
+  it('skips a features value that is not an array instead of throwing', () => {
+    const seat = makeSeat({ features: { exitRow: true } as unknown as ISeatData['features'] });
+    expect(buildSeatAriaLabel(seat, 'window', EN)).toBe('14C, window, available');
   });
 });

@@ -110,6 +110,7 @@ interface ICabinSection {
             [prevRowHeight]="i > 0 ? _getRowHeight(deck.rows[i - 1]) : 0"
             [rowIndex]="i + 1"
             [lang]="lang"
+            [gridSemantics]="gridSemantics"
             (seatClick)="seatClick.emit($event)"
             (seatMouseEnter)="seatMouseEnter.emit($event)"
             (seatMouseLeave)="seatMouseLeave.emit($event)"
@@ -215,6 +216,8 @@ export class JetsDeckComponent {
   @Input() cabinLabelGap = 0;
   /** Override component for the seat, propagated to JetsRowComponent. */
   @Input() seatOverride?: Type<unknown> | null;
+  /** `config.wcag.gridSemantics`: when true, rows give each seat its screen reader name and state. */
+  @Input() gridSemantics = false;
   @Output() seatClick = new EventEmitter<{
     seat: ISeatData;
     element: HTMLElement;
