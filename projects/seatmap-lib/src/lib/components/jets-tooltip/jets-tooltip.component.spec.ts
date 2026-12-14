@@ -713,7 +713,7 @@ describe('JetsTooltipComponent', () => {
   // ─── Dialog ARIA contract (commit 11) ──────────────────────────────────
   describe('Dialog ARIA contract', () => {
     beforeEach(() => {
-      // Dialog role + ARIA wiring + Escape are opt-in via `wcag.tooltipDialog`,
+      // Dialog role + ARIA wiring are opt-in via `wcag.tooltipDialog`,
       // surfaced on this component as the `dialogMode` input.
       component.dialogMode = true;
     });
@@ -903,7 +903,7 @@ describe('JetsTooltipComponent', () => {
       expect(stopSpy).not.toHaveBeenCalled();
     });
 
-    it('Escape inside the tooltip emits close and stops event propagation', () => {
+    it('Escape inside the tooltip does not close it here and bubbles to the seat map (React parity)', () => {
       component.data = makeTooltipData();
       fixture.detectChanges();
 
@@ -915,8 +915,8 @@ describe('JetsTooltipComponent', () => {
       const stopSpy = vi.spyOn(evt, 'stopPropagation');
       outer.dispatchEvent(evt);
 
-      expect(closeSpy).toHaveBeenCalledTimes(1);
-      expect(stopSpy).toHaveBeenCalled();
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(stopSpy).not.toHaveBeenCalled();
     });
   });
 

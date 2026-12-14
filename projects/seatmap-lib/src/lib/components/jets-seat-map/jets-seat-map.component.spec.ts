@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { Component, Input, inject } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
@@ -670,8 +670,8 @@ describe('JetsSeatMapComponent', () => {
   // ─── Tooltip focus return (commit 11 / WCAG 2.4.3) ────────────────────
   describe('Tooltip focus return', () => {
     beforeEach(() => {
-      // Focus-return belongs to the dialog contract.
-      component.config = makeConfig({ wcag: { tooltipDialog: true } });
+      // Focus return belongs to keyboard navigation (React parity).
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
     });
 
     it('_showTooltip records the trigger element as _lastTriggerElement', async () => {
@@ -686,31 +686,122 @@ describe('JetsSeatMapComponent', () => {
       expect((component as any)._lastTriggerElement).toBe(trigger);
     });
 
-    it('onTooltipClose schedules a focus restoration on the stored trigger', async () => {
+    it('onTooltipClose schedules a focus restoration on the focused grid cell', async () => {
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      // Use a real button so .focus() actually works in jsdom.
       const trigger = document.createElement('button');
-      document.body.appendChild(trigger);
-      const focusSpy = vi.spyOn(trigger, 'focus');
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell').mockImplementation(() => {});
 
       vi.useFakeTimers();
       try {
         component.onSeatClick({ seat: makeSeat(), element: trigger });
+        (component as any).focusedCell = { deckIdx: 0, rowIdx: 2, colIdx: 1 };
         component.onTooltipClose();
         // Restoration is deferred via setTimeout(0) so the tooltip DOM has
         // time to detach before focus moves.
-        expect(focusSpy).not.toHaveBeenCalled();
+        expect(focusCellSpy).not.toHaveBeenCalled();
         vi.advanceTimersByTime(10);
-        expect(focusSpy).toHaveBeenCalledTimes(1);
+        expect(focusCellSpy).toHaveBeenCalledWith({ deckIdx: 0, rowIdx: 2, colIdx: 1 });
         // After restoration, the stored reference is cleared.
         expect((component as any)._lastTriggerElement).toBeNull();
       } finally {
         vi.useRealTimers();
-        document.body.removeChild(trigger);
       }
+    });
+
+    it('returns no focus with keyboardNavigation off, even with tooltipDialog on', async () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell').mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        component.onSeatClick({ seat: makeSeat(), element: document.createElement('button') });
+        component.onTooltipClose();
+        vi.advanceTimersByTime(10);
+        expect(focusCellSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('Escape follows keyboardNavigation (React parity)', () => {
+    const openTooltip = () => ({ seat: makeSeat(), top: 0, left: 0, nextPassenger: null, lang: 'EN' }) as any;
+
+    it('grid Escape closes the tooltip with keyboardNavigation on and tooltipDialog off', () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
+      component.activeTooltip = openTooltip();
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).toHaveBeenCalled();
+    });
+
+    it('grid Escape does nothing with tooltipDialog on and keyboardNavigation off', () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      component.activeTooltip = openTooltip();
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).not.toHaveBeenCalled();
+    });
+
+    it('tooltip Escape follows the same rule', () => {
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      component.onTooltipHostEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).not.toHaveBeenCalled();
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
+      component.onTooltipHostEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Click on a seat that is not interactive (React parity)', () => {
+    beforeEach(async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    });
+
+    it('emits tooltipRequested once and opens no tooltip', () => {
+      const spy = vi.fn();
+      component.tooltipRequested.subscribe(spy);
+      component.onSeatClick({
+        seat: makeSeat({ number: '9A', status: 'unavailable' }),
+        element: document.createElement('div'),
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0].seat.status).toBe('unavailable');
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('does nothing in hover mode (no select, no event)', () => {
+      // Force a non-touch environment: hover mode only applies there.
+      resetCachedEnvironmentInfo();
+      const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+      const touchDescriptor = Object.getOwnPropertyDescriptor(proto, 'ontouchstart');
+      if (touchDescriptor) delete proto['ontouchstart'];
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 0 });
+      onTestFinished(() => {
+        if (touchDescriptor) Object.defineProperty(proto, 'ontouchstart', touchDescriptor);
+        resetCachedEnvironmentInfo();
+      });
+
+      component.config = makeConfig({ tooltipOnHover: true });
+      const requested = vi.fn();
+      const selected = vi.fn();
+      component.tooltipRequested.subscribe(requested);
+      component.seatSelected.subscribe(selected);
+      component.onSeatClick({
+        seat: makeSeat({ number: '9A', status: 'unavailable' }),
+        element: document.createElement('div'),
+      });
+      expect(requested).not.toHaveBeenCalled();
+      expect(selected).not.toHaveBeenCalled();
     });
   });
 
@@ -2498,7 +2589,35 @@ describe('JetsSeatMapComponent', () => {
       expect(component.focusedCell).toMatchObject({ rowIdx: 1, colIdx: 2 });
     });
 
-    it('Escape with an open tooltip closes it (does not move focus)', () => {
+    it('moves focus without a scroll jump and scrolls the cell into view minimally', () => {
+      const cell = document.createElement('button');
+      const focusSpy = vi.spyOn(cell, 'focus');
+      const scrollSpy = vi.fn();
+      (cell as any).scrollIntoView = scrollSpy;
+      Object.defineProperty(component, 'mapContainer', {
+        value: { nativeElement: { querySelector: () => cell, querySelectorAll: () => [] } },
+        configurable: true,
+      });
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    });
+
+    it('a deck switch re-seeds the roving tabindex but does not move focus', () => {
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell');
+      const rovingSpy = vi.spyOn(component as any, '_applyRovingTabindex');
+      vi.useFakeTimers();
+      try {
+        component.onDeckSelect(0);
+        vi.advanceTimersByTime(10);
+        expect(rovingSpy).toHaveBeenCalled();
+        expect(focusCellSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('Escape with an open tooltip closes it', () => {
       component.activeTooltip = { seat: makeSeat(), top: 0, left: 0, nextPassenger: null, lang: 'EN' } as any;
       const closeSpy = vi.spyOn(component, 'onTooltipClose');
       component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -2606,7 +2725,7 @@ describe('JetsSeatMapComponent', () => {
       return { target: el } as unknown as FocusEvent;
     }
 
-    it('onGridFocusin opens the tooltip when tooltipOnHover=true and the cell is an available seat', () => {
+    it('onGridFocusin does NOT open the tooltip even with tooltipOnHover=true (React parity)', () => {
       component.config = makeConfig({
         tooltipOnHover: true,
         wcag: { gridSemantics: true, keyboardNavigation: true, tooltipDialog: true },
@@ -2616,8 +2735,8 @@ describe('JetsSeatMapComponent', () => {
 
       component.onGridFocusin(makeGridcellFocusEvent(1, 1));
 
-      expect(component.activeTooltip).toBeTruthy();
-      expect(tooltipSpy).toHaveBeenCalledTimes(1);
+      expect(component.activeTooltip).toBeNull();
+      expect(tooltipSpy).not.toHaveBeenCalled();
     });
 
     it('onGridFocusin does NOT open the tooltip when tooltipOnHover is off', () => {

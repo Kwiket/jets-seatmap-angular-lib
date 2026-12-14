@@ -101,6 +101,20 @@ describe('JetsDeckComponent', () => {
   });
 
   describe('ARIA grid host (commit 6)', () => {
+    // These attributes exist only with config.wcag.gridSemantics on.
+    beforeEach(() => {
+      component.gridSemantics = true;
+    });
+
+    it('should set no grid role or aria attributes with grid semantics off', () => {
+      component.gridSemantics = false;
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      for (const attr of ['role', 'aria-label', 'aria-rowcount', 'aria-colcount']) {
+        expect(host.hasAttribute(attr)).toBe(false);
+      }
+    });
+
     it('should set role="grid" on the host element', () => {
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).getAttribute('role')).toBe('grid');

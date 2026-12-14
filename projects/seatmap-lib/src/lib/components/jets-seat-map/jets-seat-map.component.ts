@@ -455,22 +455,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return locale['skipSeatmap'] || 'Skip seat map';
   }
 
-  /** id placed on the deck panel for aria-controls wiring from the tablist. */
-  get deckPanelId(): string {
-    return `${this.deckPanelIdBase}-${this.activeDeckIndex}`;
-  }
-
-  /**
-   * Used by the deck panel's aria-labelledby — only meaningful in tablist
-   * (N>=3) mode where the deck-selector renders real <button role="tab">
-   * elements with these ids. For N<3 it points at a non-existent id which
-   * AT treats as no labelledby; the section heading still names the region.
-   * Kept on the panel unconditionally to keep the template simple.
-   */
-  get activeDeckTabId(): string {
-    return `${this.deckPanelIdBase}-${this.activeDeckIndex}-tab`;
-  }
-
   // ─── Component overrides (React-parity API) ──────────────────────────────
   get tooltipOverride(): Type<unknown> | null {
     return this.resolvedConfig.componentOverrides?.JetsTooltip ?? null;
@@ -928,14 +912,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    * Handle keydown bubbling up from any cell in the active grid. Delegates
    * the key → next-cell decision to `SeatGridNavigationService`, then
    * imperatively focuses the next cell + flips the roving tabindex. Escape
-   * closes the tooltip without moving focus.
+   * closes the tooltip; focus returns to the grid cell.
    */
   onGridKeydown(event: KeyboardEvent): void {
     const flags = this.wcagFlags;
-    // Escape-to-dismiss belongs to the dialog contract — independently
-    // togglable so consumers running with `keyboardNavigation` off but the
-    // dialog tooltip on still get the dismiss key.
-    if (flags.tooltipDialog && event.key === 'Escape' && this.activeTooltip) {
+    // Escape closes the tooltip under `keyboardNavigation` (React parity,
+    // SeatMap.js `onGridKeydown`); focus then returns to the grid cell.
+    if (flags.keyboardNavigation && event.key === 'Escape' && this.activeTooltip) {
       this.onTooltipClose();
       event.preventDefault();
       return;
@@ -985,8 +968,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    * click.
    */
   onGridFocusin(event: FocusEvent): void {
-    // Roving-tabindex focus tracking and focus-driven tooltip parity are
-    // both keyboard-navigation behaviour — gated together.
+    // Roving-tabindex focus tracking is keyboard-navigation behaviour. Like
+    // the React lib it only tracks the cell: focus never opens a tooltip.
     if (!this.wcagFlags.keyboardNavigation) return;
     const el = event.target as HTMLElement | null;
     if (!el) return;
@@ -1007,34 +990,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const deckIdx = !isNaN(parsedDeck) ? parsedDeck : this.activeDeckIndex;
     this.focusedCell = { deckIdx, rowIdx, colIdx };
     this._applyRovingTabindex();
-
-    // WCAG 2.1 SC 1.4.13 — focus parity for hover tooltip.
-    // Mouse users get the tooltip on mouseenter when `tooltipOnHover` is on
-    // (see `onSeatMouseEnter`). Keyboard / AT users navigating the grid
-    // with arrow keys (commit 7) must get the same affordance — otherwise
-    // information that is "available on hover" is invisible to them.
-    if (!this.resolvedConfig.tooltipOnHover) return;
-    if (getEnvironmentInfo().isTouchDevice) return;
-
-    const deck = this.content[this.focusedCell.deckIdx];
-    const row = deck?.rows?.[this.focusedCell.rowIdx];
-    const seat = row?.seats?.[this.focusedCell.colIdx];
-    if (!seat || seat.type !== 'seat') return;
-    // Only interactive seats trigger the tooltip — matches the implicit
-    // contract of `_showTooltip` (which would render a tooltip with no
-    // actions for non-interactive states like 'unavailable').
-    const interactive =
-      seat.status === 'available' ||
-      seat.status === 'selected' ||
-      seat.status === 'preferred' ||
-      seat.status === 'extra';
-    if (!interactive) return;
-
-    // Avoid flicker / redundant emits when focus moves within the same seat
-    // (e.g. focus bounces back from the tooltip).
-    if (this.activeTooltip && this.activeTooltip.seat === seat) return;
-
-    this._showTooltip({ seat, element: el });
   }
 
   /**
@@ -1068,7 +1023,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const el = container.querySelector<HTMLElement>(
       `[role="gridcell"][aria-rowindex="${row}"][aria-colindex="${col}"]`
     );
-    el?.focus?.();
+    // Focus without the browser's scroll jump, then scroll only as much as
+    // needed to show the cell (React parity, SeatMap.js `focusCell`).
+    el?.focus?.({ preventScroll: true });
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   /**
@@ -1377,6 +1335,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const shouldSelectOnClick = !!cfg.tooltipOnHover && !getEnvironmentInfo().isTouchDevice;
 
     if (shouldSelectOnClick) {
+      // A seat that is not interactive only reaches here with grid semantics
+      // off (see JetsSeatComponent.onClick); in hover mode it stays a no-op.
+      if (!this._isInteractiveSeat(seat)) return;
       if (cfg.externalPassengerManagement) {
         // React-parity payload contract: route through _prepareSeatForEmit so
         // integrators receive the same enriched shape that tooltipRequested
@@ -1402,6 +1363,16 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this._showTooltip(payload);
   }
 
+  private _isInteractiveSeat(seat: ISeatData): boolean {
+    return (
+      seat.type === 'seat' &&
+      (seat.status === 'available' ||
+        seat.status === 'selected' ||
+        seat.status === 'preferred' ||
+        seat.status === 'extra')
+    );
+  }
+
   /**
    * React parity for SeatMap.js:416-424. A seat is "select-disabled" when
    * either there's no next passenger queued, or the next passenger's
@@ -1419,6 +1390,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   private _showTooltip(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
     const { seat, element, event } = payload;
+
+    // React parity (SeatMap.js `showTooltip`): `tooltipRequested` is emitted
+    // first; a seat that is not interactive gets no tooltip.
+    if (!this._isInteractiveSeat(seat)) {
+      this.tooltipRequested.emit({ seat: this._prepareSeatForEmit(seat), element, event });
+      return;
+    }
 
     // Record the element that opened the dialog so `onTooltipClose` (and the
     // Select / Unselect handlers below) can return focus to it when the
@@ -1589,30 +1567,27 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * Return keyboard focus to the seat (or list row) that opened the tooltip,
-   * then clear the stored reference. Deferred via `setTimeout(0)` so the
-   * tooltip DOM has time to detach before `.focus()` runs — focusing while
-   * the dialog is still mounted can re-trigger an unwanted hover-open. All
-   * wrapped in try/catch so a removed/disconnected trigger never throws.
-   * WCAG 2.4.3 (Focus Order) — non-modal dialog focus-return contract.
+   * After a tooltip closes, return keyboard focus to the focused grid cell so
+   * grid navigation resumes, then clear the stored trigger. Deferred via
+   * `setTimeout(0)` so the tooltip DOM has time to detach. Wrapped in
+   * try/catch so a focus glitch never throws.
+   * WCAG 2.4.3 (Focus Order). React parity (SeatMap.js
+   * `returnFocusToTriggerSeat`).
    *
    * Skipped when:
-   *   - `wcag.tooltipDialog` is off (no dialog contract to honour); OR
-   *   - `tooltipOnHover` is on — focusing the trigger seat fires
-   *     `onGridFocusin`, which re-opens the tooltip (intended for keyboard
-   *     hover parity), so a click on Cancel/Close would close → focus-restore
-   *     → reopen in a loop. In hover mode the cursor is already on or near
-   *     the seat, so the restoration brings no a11y benefit anyway.
+   *   - no tooltip was opened (e.g. selection from the list view); OR
+   *   - `wcag.keyboardNavigation` is off; OR
+   *   - `tooltipOnHover` is on (hover tooltips are excluded, as in React).
    */
   private _restoreFocusToTrigger(): void {
     const trigger = this._lastTriggerElement;
     this._lastTriggerElement = null;
     if (!trigger) return;
-    if (!this.wcagFlags.tooltipDialog) return;
+    if (!this.wcagFlags.keyboardNavigation) return;
     if (this.resolvedConfig.tooltipOnHover) return;
     setTimeout(() => {
       try {
-        trigger.focus({ preventScroll: true });
+        this._focusCell(this.focusedCell);
       } catch {
         /* no-op: jsdom / disconnected node may throw on focus options */
       }
@@ -1621,12 +1596,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   /**
    * Bound to the (keydown.escape) listener on the tooltip host element(s).
-   * Routes through `onTooltipClose` only when the dialog contract is active —
-   * otherwise the keydown bubbles to the host page so consumers' own Escape
+   * Routes through `onTooltipClose` only with `keyboardNavigation` on (React
+   * parity) - otherwise the keydown bubbles to the host page so consumers' own Escape
    * handlers (modal dismiss, dropdown close, etc.) keep working.
    */
   onTooltipHostEscape(event: Event): void {
-    if (!this.wcagFlags.tooltipDialog) return;
+    if (!this.wcagFlags.keyboardNavigation) return;
     this.onTooltipClose();
     event.stopPropagation();
   }
@@ -1669,16 +1644,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this.cdr.markForCheck();
     this._emitLayoutUpdated();
     // Re-anchor the roving tabindex to the first interactive seat of the new
-    // deck (commit 7). Best-effort focus call via try/catch — never fail a
-    // deck switch over a focus glitch. Gated by `keyboardNavigation` because
-    // (a) the focus call would re-open a hover tooltip via `onGridFocusin`,
-    // and (b) without the nav handler arrow keys do nothing anyway.
+    // deck (commit 7). Focus itself stays where it is, like the React lib.
+    // Best-effort via try/catch - never fail a deck switch over a DOM glitch.
     if (!this.wcagFlags.keyboardNavigation) return;
     setTimeout(() => {
       try {
         this.focusedCell = this.gridNav.initialCell(index, this.content);
         this._applyRovingTabindex();
-        this._focusCell(this.focusedCell);
       } catch {
         /* no-op: best-effort focus restoration */
       }

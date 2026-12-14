@@ -27,8 +27,9 @@ interface ISeatA11y {
   imports: [CommonModule, NgComponentOutlet, JetsSeatComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    role: 'row',
-    '[attr.aria-rowindex]': 'rowIndex ?? null',
+    // Grid roles only with config.wcag.gridSemantics (same as the React lib).
+    '[attr.role]': "gridSemantics ? 'row' : null",
+    '[attr.aria-rowindex]': 'gridSemantics ? (rowIndex ?? null) : null',
   },
   template: `
     <div class="jets-row" [class.jets-row--has-offset]="row.topOffset != null" [style.margin-top.px]="rowMarginTop">
@@ -70,6 +71,7 @@ interface ISeatA11y {
               [colIndex]="i + 1"
               [rowIndex]="rowIndex"
               [lang]="lang"
+              [gridSemantics]="gridSemantics"
               (seatClick)="seatClick.emit($event)"
               (seatMouseEnter)="seatMouseEnter.emit($event)"
               (seatMouseLeave)="seatMouseLeave.emit($event)"
