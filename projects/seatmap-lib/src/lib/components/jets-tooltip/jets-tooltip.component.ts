@@ -76,7 +76,6 @@ let _tooltipDialogUid = 0;
         [attr.role]="sidePanel ? 'region' : dialogMode ? 'dialog' : null"
         [attr.aria-labelledby]="sidePanel || dialogMode ? headerTitleId : null"
         [attr.aria-describedby]="(sidePanel || dialogMode) && describedById ? describedById : null"
-        (keydown.escape)="dialogMode ? onEscapeKey($event) : null"
         (keydown)="dialogMode ? onDialogKeydown($event) : null"
         [style.top.px]="sidePanel ? null : data.top"
         [style.left.px]="data.horizontal ? data.left : null"
@@ -252,12 +251,11 @@ export class JetsTooltipComponent implements AfterViewInit {
   /**
    * WCAG opt-in: render the (non-sidePanel) tooltip with the full dialog
    * contract — `role="dialog"`, `aria-labelledby` + `aria-describedby` on
-   * the wrapper, and an Escape-to-close handler that's active when focus is
-   * inside the tooltip. The parent flips this via `config.wcag.tooltipDialog`.
+   * the wrapper. The parent flips this via `config.wcag.tooltipDialog`.
    *
-   * Default `false`: the tooltip renders without ARIA dialog wiring and
-   * Escape inside the tooltip falls through to the host page. Sidepanel
-   * mode is unaffected — it always carries `role="region"`.
+   * Escape is not handled here: it bubbles to the seat map, which closes the
+   * tooltip only with `config.wcag.keyboardNavigation` (same as the React lib).
+   * Sidepanel mode is unaffected - it always carries `role="region"`.
    */
   @Input() dialogMode = false;
 
@@ -621,17 +619,5 @@ export class JetsTooltipComponent implements AfterViewInit {
     const start = current < 0 ? 0 : current;
     const next = (start + dir + btns.length) % btns.length;
     btns[next].focus();
-  }
-
-  /**
-   * Escape inside the tooltip closes it and stops propagation so the
-   * surrounding seat-map's global Escape handler doesn't also fire. This
-   * is the in-dialog dismiss path; the seat-map keeps its own handler as
-   * a safety net for keyboards that don't deliver the event to the
-   * tooltip (e.g. focus parked back on the trigger seat).
-   */
-  onEscapeKey(event: Event): void {
-    this.close.emit();
-    event.stopPropagation();
   }
 }

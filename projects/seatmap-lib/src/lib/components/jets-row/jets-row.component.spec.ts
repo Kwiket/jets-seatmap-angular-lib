@@ -84,6 +84,20 @@ describe('JetsRowComponent', () => {
   });
 
   describe('ARIA row host (commit 6)', () => {
+    // These attributes exist only with config.wcag.gridSemantics on.
+    beforeEach(() => {
+      component.gridSemantics = true;
+    });
+
+    it('should set no role or aria-rowindex with grid semantics off', () => {
+      component.gridSemantics = false;
+      component.rowIndex = 7;
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.hasAttribute('role')).toBe(false);
+      expect(host.hasAttribute('aria-rowindex')).toBe(false);
+    });
+
     it('should set role="row" on the host element', () => {
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).getAttribute('role')).toBe('row');

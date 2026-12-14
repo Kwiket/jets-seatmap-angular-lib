@@ -19,10 +19,11 @@ interface ICabinSection {
   imports: [CommonModule, JetsRowComponent, JetsDeckExitComponent, JetsBulkComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    role: 'grid',
-    '[attr.aria-label]': 'gridAriaLabel',
-    '[attr.aria-rowcount]': 'rowCount',
-    '[attr.aria-colcount]': 'colCount',
+    // Grid roles only with config.wcag.gridSemantics (same as the React lib).
+    '[attr.role]': "gridSemantics ? 'grid' : null",
+    '[attr.aria-label]': 'gridSemantics ? gridAriaLabel : null',
+    '[attr.aria-rowcount]': 'gridSemantics ? rowCount : null',
+    '[attr.aria-colcount]': 'gridSemantics ? colCount : null',
   },
   template: `
     <div class="jets-deck" [style.padding-top.px]="deckHeightSpacingPx" [style.padding-bottom.px]="deckHeightSpacingPx">

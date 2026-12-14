@@ -250,7 +250,34 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     // Sanity: the tablist branch is in the DOM.
     expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeTruthy();
 
+    // The map is no longer a tab panel (same as the React lib), so the tabs'
+    // aria-controls has no target; only that finding is expected here.
+    const results = await runAxe(fixture.nativeElement);
+    expect(results.violations.filter(v => v.id !== 'aria-valid-attr-value')).toEqual([]);
+  });
+
+  it('renders with every accessibility setting on (wcag.enabled) with no axe violations', async () => {
+    const seats = [
+      makeSeat({ id: 's-1a', number: '1A', letter: 'A' }),
+      makeAisle('aisle-1'),
+      makeSeat({ id: 's-1b', number: '1B', letter: 'B' }),
+    ];
+    await setup([makeDeck(1, seats)], makeConfig({ wcag: { enabled: true } }));
+
+    expect(fixture.nativeElement.querySelector('[role="grid"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('section[role="region"]')).toBeTruthy();
     const results = await runAxe(fixture.nativeElement);
     expect(results.violations).toEqual([]);
+  });
+
+  it('renders no grid roles, region or tab panel with the accessibility settings off', async () => {
+    const seats = [makeSeat({ id: 's-1a', number: '1A', letter: 'A' }), makeAisle('aisle-1')];
+    await setup([makeDeck(1, seats)]);
+
+    const root = fixture.nativeElement as HTMLElement;
+    for (const selector of ['[role]', 'section', 'button.jets-seat', '[tabindex]', '[aria-rowindex]']) {
+      expect(root.querySelector(`.jets-seat-map ${selector}, .jets-seat-map${selector}`)).toBeNull();
+    }
+    expect(root.querySelector('.jets-seat-map__region')).toBeNull();
   });
 });

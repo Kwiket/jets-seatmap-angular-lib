@@ -90,10 +90,8 @@ describe('JetsSeatMapComponent - seat screen reader name and state', () => {
     fixture.detectChanges();
   }
 
-  function seatButton(number: string): HTMLButtonElement {
-    return (fixture.nativeElement as HTMLElement).querySelector(
-      `button[data-seat-number="${number}"]`
-    ) as HTMLButtonElement;
+  function seatButton(number: string): HTMLElement {
+    return (fixture.nativeElement as HTMLElement).querySelector(`[data-seat-number="${number}"]`) as HTMLElement;
   }
 
   function seatData(number: string): ISeatData {
