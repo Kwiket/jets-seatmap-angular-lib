@@ -12,6 +12,7 @@ import {
   SimpleChanges,
   Type,
   ViewChild,
+  inject,
 } from '@angular/core';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
@@ -131,6 +132,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   @Output() hasAvailabilityChanged = new EventEmitter<boolean>();
 
   @ViewChild('mapContainer') mapContainer!: ElementRef<HTMLElement>;
+  private readonly hostEl: ElementRef<HTMLElement> = inject(ElementRef);
   /** Inner wrapper that carries the horizontal `rotate(90deg)`; the cabin
    *  content lives here while the tooltip stays in the un-rotated container. */
   @ViewChild('rotor') rotor?: ElementRef<HTMLElement>;
@@ -185,7 +187,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   readonly instanceId: string = nextSeatMapInstanceId();
   readonly mapHeadingId: string = `${this.instanceId}-heading`;
   readonly afterId: string = `after-${this.instanceId}`;
-  readonly deckPanelIdBase: string = `${this.instanceId}-deck-panel`;
 
   constructor(
     private seatmapService: JetsSeatMapService,
@@ -296,8 +297,39 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return this.content.length > 1;
   }
 
+  /** Like the React lib: only in single-deck mode with 2+ decks, never in the list view. */
   get showDeckSelector(): boolean {
-    return this.resolvedConfig.builtInDeckSelector !== false && this.content.length > 1;
+    return this.resolvedConfig.builtInDeckSelector !== false && this._isSingleDeckMode && this.effectiveView !== 'list';
+  }
+
+  /** One deck at a time: `singleDeckMode` with 2+ decks (React `shouldShowOnlyOneDeck`). */
+  private get _isSingleDeckMode(): boolean {
+    return !!this.resolvedConfig.singleDeckMode && this.content.length > 1;
+  }
+
+  /**
+   * Like the React lib `switchDeck(index)`: applies a deck index only in
+   * single-deck mode and only when it is in range; anything else is ignored.
+   */
+  private _applyDeckIndex(index: number): boolean {
+    if (!this._isSingleDeckMode || !Number.isInteger(index) || index < 0 || index >= this.content.length) {
+      return false;
+    }
+    this.activeDeckIndex = index;
+    return true;
+  }
+
+  /**
+   * Like the React lib: horizontal + rightToLeft scrolls the element around
+   * the map to its right end (where the nose is). Also tries the host's
+   * parent, the box an integrator wraps around the component.
+   */
+  private _scrollRTL(): void {
+    if (!(this.resolvedConfig.horizontal && this.resolvedConfig.rightToLeft)) return;
+    const targets = [this.mapContainer?.nativeElement?.parentElement, this.hostEl.nativeElement.parentElement];
+    for (const el of targets) {
+      if (el) el.scrollLeft = el.scrollWidth;
+    }
   }
 
   get showFuselage(): boolean {
@@ -704,7 +736,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.activeDeckIndex = this.currentDeckIndex;
     this._initViewportWatcher();
     this._loadSeatMap();
   }
@@ -713,9 +744,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     if (changes['currentDeckIndex'] && !changes['currentDeckIndex'].firstChange) {
       // Ignore out-of-range deck indices so an invalid integrator value doesn't
       // collapse `visibleDecks` to an empty list and render an empty fuselage.
-      const idx = this.currentDeckIndex;
-      if (Number.isInteger(idx) && idx >= 0 && idx < this.content.length) {
-        this.activeDeckIndex = idx;
+      if (this._applyDeckIndex(this.currentDeckIndex)) {
         this.cdr.markForCheck();
         this._emitLayoutUpdated();
       }
@@ -1058,6 +1087,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this.isLoading = true;
     this.activeTooltip = null;
     this.error = null;
+    const isSettingsReload = this._isSettingsReload;
     // Keep old content visible during settings-only reload to avoid flickering
     if (!this._isSettingsReload) {
       this.isSeatMapInited = false;
@@ -1100,6 +1130,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         this.passengersList = clearPassengerSeatsOnUnavailable(content, lateList);
       }
       this.content = content;
+      // Like the React lib: a new plane applies `currentDeckIndex` (if valid).
+      // A deck index that does not exist on this plane falls back to deck 1.
+      if (!isSettingsReload) this._applyDeckIndex(this.currentDeckIndex);
+      if (this.activeDeckIndex >= content.length) this.activeDeckIndex = 0;
       this.media = result.media || null;
       this.isSeatMapInited = true;
       this.isLoading = false;
@@ -1127,6 +1161,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         if (this.error) payload.error = this.error;
         this.seatMapInited.emit(payload);
         this.layoutUpdated.emit(layout);
+        setTimeout(() => this._scrollRTL(), 0);
       }, 0);
 
       // Seed the roving-tabindex anchor on the first interactive seat of the
@@ -1198,6 +1233,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       if (this._flightId !== flightId || !this.isSeatMapInited) return;
       this._updateHorizontalDims();
       this.layoutUpdated.emit(this._buildLayoutData());
+      setTimeout(() => this._scrollRTL(), 0);
     }, 0);
   }
 

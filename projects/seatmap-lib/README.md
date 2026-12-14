@@ -973,8 +973,8 @@ for landmark / page-title / language / authentication concerns (full breakdown i
 - **Tooltip** is a non-modal `role="dialog"` with `aria-labelledby` / `aria-describedby`, auto-focus on the primary
   action, Esc to close, and focus restoration to the trigger seat. The `sidePanel` variant is an inline
   `role="region"` (not a dialog).
-- **Deck selector** uses `role="switch"` with `aria-checked` when there are exactly two decks, and
-  `role="tablist"` / `role="tab"` with arrow-key navigation when there are three or more.
+- **Deck selector** is one toggle for any number of decks (each click opens the next deck); with
+  `wcag.landmarksAndSkipLink` it is a `role="switch"` with `aria-checked`, a Tab stop and Enter / Space.
 - **Alternative semantic `<table>` view** (`config.alternativeView: 'grid' | 'list' | 'auto'`, default `'grid'`)
   for narrow viewports or linear navigation; `'auto'` switches via `matchMedia('(max-width: 480px)')`. This view
   closes WCAG 2.5.8 Target Size by giving every seat a 44×44 row/cell footprint regardless of cabin density.

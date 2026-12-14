@@ -7,16 +7,6 @@ function makeDeck(number: number, title?: string): IDeckData {
   return { rows: [], number, title };
 }
 
-/**
- * Wait one macrotask + flush change detection. The component schedules a
- * setTimeout(0) after arrow-key navigation to focus the next tab; tests
- * need to await that tick before asserting on focus / selectDeck order.
- */
-async function flushMicroAndMacro(fixture: ComponentFixture<unknown>): Promise<void> {
-  await new Promise<void>(resolve => setTimeout(resolve, 0));
-  fixture.detectChanges();
-}
-
 describe('JetsDeckSelectorComponent', () => {
   let fixture: ComponentFixture<JetsDeckSelectorComponent>;
   let component: JetsDeckSelectorComponent;
@@ -166,99 +156,71 @@ describe('JetsDeckSelectorComponent', () => {
     });
   });
 
-  // ─── N>=3: role=tablist semantics ───────────────────────────────────────
-  describe('N>=3 (tablist mode)', () => {
+  // ─── 3+ decks: one toggle, like the React lib ────────────────────────────
+  describe('N>=3 (one toggle, like the React lib)', () => {
     beforeEach(() => {
-      component.decks = [makeDeck(1, 'Main'), makeDeck(2, 'Upper'), makeDeck(3, 'Cargo')];
-      component.activeIndex = 0;
+      fixture.componentRef.setInput('decks', [makeDeck(1, 'Main'), makeDeck(2, 'Upper'), makeDeck(3, 'Cargo')]);
+      fixture.componentRef.setInput('activeIndex', 0);
       fixture.detectChanges();
     });
 
-    it('renders a <div role="tablist"> with one role=tab button per deck', () => {
-      const tablist = fixture.nativeElement.querySelector('[role="tablist"]') as HTMLElement;
-      expect(tablist).toBeTruthy();
-      const tabs = tablist.querySelectorAll('button[role="tab"]');
-      expect(tabs).toHaveLength(3);
+    it('renders one toggle and no tabs', () => {
+      expect(fixture.nativeElement.querySelectorAll('.jets-deck-selector')).toHaveLength(1);
+      expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[role="tab"]')).toBeNull();
     });
 
-    it('marks only the active tab with aria-selected="true" and roving tabindex=0', () => {
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-      expect(tabs[0].getAttribute('tabindex')).toBe('0');
-      expect(tabs[1].getAttribute('aria-selected')).toBe('false');
-      expect(tabs[1].getAttribute('tabindex')).toBe('-1');
-    });
-
-    it('exposes aria-controls on each tab pointing at the matching deck-panel id', () => {
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      const base = component.deckPanelIdBase;
-      tabs.forEach((t, i) => {
-        expect(t.getAttribute('aria-controls')).toBe(`${base}-${i}`);
-      });
-    });
-
-    it('emits selectDeck with next index on ArrowRight', async () => {
+    it('opens the next deck in a circle on each click', () => {
       const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-      expect(spy).toHaveBeenCalledWith(1);
-    });
-
-    it('emits selectDeck with previous index on ArrowLeft (wraps to last)', () => {
-      const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
-      expect(spy).toHaveBeenCalledWith(2); // wraps from 0 → last (2)
-    });
-
-    it('emits selectDeck with 0 on Home', () => {
-      component.activeIndex = 2;
-      fixture.detectChanges();
-      const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
-      expect(spy).toHaveBeenCalledWith(0);
-    });
-
-    it('emits selectDeck with last index on End', () => {
-      const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-      expect(spy).toHaveBeenCalledWith(2);
-    });
-
-    it('moves DOM focus to the new tab after arrow-key navigation', async () => {
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      // Manually flip activeIndex (caller would do this on selectDeck) so the
-      // roving tabindex is correct on the target before focus.
       component.selectDeck.subscribe((i: number) => {
-        component.activeIndex = i;
+        spy(i);
+        fixture.componentRef.setInput('activeIndex', i);
         fixture.detectChanges();
       });
-      tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-      await flushMicroAndMacro(fixture);
-      const refreshed = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      expect(document.activeElement).toBe(refreshed[1]);
+      const el = () => fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      el().click();
+      el().click();
+      el().click();
+      expect(spy.mock.calls.map(c => c[0])).toEqual([1, 2, 0]);
     });
 
-    it('click on a non-active tab emits selectDeck with its index', () => {
-      const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[2].click();
-      expect(spy).toHaveBeenCalledWith(2);
+    it('turns the icon on every deck but the first', () => {
+      const el = () => fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      const turns: string[] = [];
+      for (const i of [0, 1, 2]) {
+        fixture.componentRef.setInput('activeIndex', i);
+        fixture.detectChanges();
+        turns.push(el().style.transform);
+      }
+      expect(turns).toEqual(['rotate(0deg)', 'rotate(180deg)', 'rotate(180deg)']);
     });
 
-    it('click on the active tab does NOT emit selectDeck', () => {
-      const spy = vi.fn();
-      component.selectDeck.subscribe(spy);
-      const tabs = fixture.nativeElement.querySelectorAll('button[role="tab"]') as NodeListOf<HTMLButtonElement>;
-      tabs[0].click();
-      expect(spy).not.toHaveBeenCalled();
+    it('is a switch with wcag.landmarksAndSkipLink', () => {
+      fixture.componentRef.setInput('switchSemantics', true);
+      fixture.detectChanges();
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.getAttribute('role')).toBe('switch');
+    });
+  });
+
+  describe('place', () => {
+    beforeEach(() => {
+      fixture.componentRef.setInput('decks', [makeDeck(1), makeDeck(2)]);
+    });
+
+    it('sits top-left by default', () => {
+      fixture.detectChanges();
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.style.left).toBe('0px');
+      expect(el.style.right).toBe('auto');
+    });
+
+    it('sits top-right with rightToLeft, like the React lib', () => {
+      fixture.componentRef.setInput('rightToLeft', true);
+      fixture.detectChanges();
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.style.left).toBe('auto');
+      expect(el.style.right).toBe('0px');
     });
   });
 });

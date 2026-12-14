@@ -233,7 +233,7 @@ const FEW_ROWS_FROM_TOP: CloseUp = { kind: 'rows', from: 0, count: 2 };
 const TOOLTIP_CLOSEUP: CloseUp = { kind: 'element', selector: '.jets-tooltip', padding: 16 };
 const DECK_SELECTOR_CLOSEUP: CloseUp = {
   kind: 'element',
-  selector: '.jets-seatmap-header',
+  selector: '.jets-deck-selector',
   padding: 20,
 };
 // Pick a bulk that actually carries a sticker overlay — the first .jets-bulk
@@ -517,7 +517,7 @@ const FIELD_CASES: FieldCase[] = [
   },
   { field: 'deckSeparation', value: 80, extraConfig: { singleDeckMode: false } },
 
-  // ─── Deck selector (renders in .jets-seatmap-header above the map) ────
+  // ─── Deck selector (renders inside the map, top-left) ────
   {
     field: 'deckSelectorStrokeColor',
     value: '#ff0000',

@@ -1,4 +1,3 @@
-<ng-container *ngTemplateOutlet="seatmapHeader" />
 <ng-container *ngTemplateOutlet="seatmapContent" />
 
 <ng-template #seatmapContent>
@@ -98,9 +97,31 @@
       }
     }
 
+    <!-- Deck selector inside the map, like the React lib: top-left, top-right
+         in RTL. Only in single-deck mode and never in the list view. -->
+    @if (showDeckSelector) {
+      <sm-jets-deck-selector
+        [decks]="content"
+        [activeIndex]="activeDeckIndex"
+        [lang]="lang"
+        [colorTheme]="resolvedConfig.colorTheme"
+        [rightToLeft]="resolvedConfig.rightToLeft ?? false"
+        [switchSemantics]="wcagFlags.landmarksAndSkipLink"
+        (selectDeck)="onDeckSelect($event)"
+      />
+    }
+
     @if (content.length && showViewToggle) {
-      <!-- View toggle button (visible only when alternativeView is 'auto' or unset). -->
-      <button type="button" class="jets-seat-map__view-toggle" (click)="toggleView()">{{ viewToggleLabel }}</button>
+      <!-- View toggle button (visible only when alternativeView is 'auto' or unset).
+           In RTL it moves to the left, like the React lib. -->
+      <button
+        type="button"
+        class="jets-seat-map__view-toggle"
+        [class.jets-seat-map__view-toggle--rtl]="resolvedConfig.rightToLeft"
+        (click)="toggleView()"
+      >
+        {{ viewToggleLabel }}
+      </button>
     }
 
     @if (content.length && effectiveView === 'list') {
@@ -208,25 +229,4 @@
       }
     }
   </div>
-</ng-template>
-
-<ng-template #seatmapHeader>
-  @if (content.length && showDeckSelector) {
-    <div
-      class="jets-seatmap-header"
-      [style.width.px]="resolvedConfig.width"
-      [style.background-color]="resolvedConfig.colorTheme?.seatMapBackgroundColor || '#fff'"
-      [style.font-family]="resolvedConfig.colorTheme?.fontFamily || null"
-    >
-      <sm-jets-deck-selector
-        [decks]="content"
-        [activeIndex]="activeDeckIndex"
-        [lang]="lang"
-        [colorTheme]="resolvedConfig.colorTheme"
-        [deckPanelIdBase]="deckPanelIdBase"
-        [switchSemantics]="wcagFlags.landmarksAndSkipLink"
-        (selectDeck)="onDeckSelect($event)"
-      />
-    </div>
-  }
 </ng-template>
