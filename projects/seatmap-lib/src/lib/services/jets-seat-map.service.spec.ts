@@ -474,6 +474,15 @@ describe('JetsSeatMapService', () => {
       expect(resultSeat.passenger).toEqual(passenger);
     });
 
+    it('should keep the availability colour of a seat it selects', () => {
+      const seat = makeSeat({ number: '3C', color: '#00ff00', originalColor: '#0000ff' });
+      const passenger = makePassenger({ seat: { price: 0, seatLabel: '3C' } });
+
+      const resultSeat = service.setPassengersHandler([makeDeck([seat])], [passenger])[0].rows[0].seats[0];
+      expect(resultSeat.status).toBe(ENTITY_STATUS_MAP.selected);
+      expect(resultSeat.color).toBe('#00ff00');
+    });
+
     it('should not modify seats without matching passenger', () => {
       const seat = makeSeat({ number: '4D' });
       const content = [makeDeck([seat])];

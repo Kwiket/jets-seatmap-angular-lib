@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { JetsSeatComponent } from './jets-seat.component';
-import { ISeatData } from '../../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP, SEAT_SIZE_BY_TYPE } from '../../constants';
+import { IColorTheme, ISeatData } from '../../types';
+import { DEFAULT_COLOR_THEME, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP, SEAT_SIZE_BY_TYPE } from '../../constants';
 
 function makeSeat(overrides: Partial<ISeatData> = {}): ISeatData {
   return {
@@ -796,6 +796,49 @@ describe('JetsSeatComponent', () => {
       fixture.detectChanges();
       btn = (fixture.nativeElement as HTMLElement).querySelector('button.jets-seat');
       expect(btn?.getAttribute('tabindex')).toBe('-1');
+    });
+  });
+
+  // ─── Seat fill colour ──────────────────────────────────────────────────
+
+  describe('Fill colour', () => {
+    // `color` is the availability result, `originalColor` the seat's own API / score colour.
+    const resolve = (data: Partial<ISeatData>, colorTheme?: IColorTheme) => {
+      component.data = makeSeat({ color: '#00ff00', originalColor: '#0000ff', ...data });
+      component.colorTheme = colorTheme;
+      return (component as unknown as { _resolveStyle(): { fillColor: string; strokeColor: string } })._resolveStyle();
+    };
+    const selected = { status: ENTITY_STATUS_MAP.selected } as Partial<ISeatData>;
+
+    it('fills a selected seat with its availability colour, like the React lib', () => {
+      expect(resolve(selected).fillColor).toBe('#00ff00');
+    });
+
+    it('fills a selected seat with its availability colour when only seatSelectedStrokeColor is set', () => {
+      const style = resolve(selected, { seatSelectedStrokeColor: '#ff0000' });
+      expect(style.fillColor).toBe('#00ff00');
+      expect(style.strokeColor).toBe('#ff0000');
+    });
+
+    it('keeps seatSelectedColor first for a selected seat', () => {
+      expect(resolve(selected, { seatSelectedColor: '#ff00ff' }).fillColor).toBe('#ff00ff');
+    });
+
+    it('keeps the theme selected colour with forceThemeSeatColors', () => {
+      expect(resolve(selected, { forceThemeSeatColors: true }).fillColor).toBe(DEFAULT_COLOR_THEME.seatSelectedColor);
+    });
+
+    it('keeps seatAvailableColor first for a selected seat with seatSelectedStrokeColor', () => {
+      const theme = { seatAvailableColor: '#00bcd4', seatSelectedStrokeColor: '#ff0000' };
+      expect(resolve(selected, theme).fillColor).toBe('#00bcd4');
+    });
+
+    it('falls back to the original colour when a selected seat has no colour', () => {
+      expect(resolve({ ...selected, color: undefined }).fillColor).toBe('#0000ff');
+    });
+
+    it('fills an available seat with its availability colour', () => {
+      expect(resolve({}).fillColor).toBe('#00ff00');
     });
   });
 });

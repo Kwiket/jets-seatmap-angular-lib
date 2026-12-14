@@ -599,10 +599,10 @@ export class JetsSeatComponent implements OnChanges {
         fillColor = theme.seatSelectedStrokeColor
           ? force || availOverride
             ? (theme.seatAvailableColor ?? def.seatAvailableColor)
-            : (this.data.originalColor ?? this.data.color ?? theme.seatAvailableColor ?? def.seatAvailableColor)
+            : (this.data.color ?? this.data.originalColor ?? theme.seatAvailableColor ?? def.seatAvailableColor)
           : force || selOverride
             ? (theme.seatSelectedColor ?? def.seatSelectedColor)
-            : (this.data.originalColor ?? this.data.color ?? theme.seatAvailableColor ?? def.seatAvailableColor);
+            : (this.data.color ?? this.data.originalColor ?? theme.seatAvailableColor ?? def.seatAvailableColor);
         break;
       case 'preferred':
         fillColor = theme.seatPreferredColor ?? def.seatPreferredColor;
