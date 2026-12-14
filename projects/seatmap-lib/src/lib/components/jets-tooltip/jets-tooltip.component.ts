@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
-import { IColorTheme, IPassenger, ISeatData, ISeatFeature, ITooltipData } from '../../types';
+import { IColorTheme, ISeatData, ISeatFeature, ITooltipData } from '../../types';
 import { LOCALES_MAP } from '../../constants';
 
 /**
@@ -260,12 +260,11 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Typographic rule for the header price: single-char currency glyphs
-   * (`$`, `€`, `£`, `¥`) hug the digits, multi-char codes (`USD`, `EUR`)
-   * keep a separating space.
+   * Header price like the React lib: "<currency> <price>", always with a space
+   * ("USD 29", "€ 29"). No currency: the number only.
    */
   get currencySeparator(): string {
-    return this.resolvedCurrency.length > 1 ? ' ' : '';
+    return this.resolvedCurrency ? ' ' : '';
   }
 
   /**
@@ -476,7 +475,7 @@ export class JetsTooltipComponent implements AfterViewInit {
       return {
         disabled: true,
         reason: 'passengerTypeRestricted',
-        message: this.buildRestrictedPassengerTypeMessage(nextPassenger),
+        message: this.buildRestrictedPassengerTypeMessage(seat.passengerTypes),
       };
     }
 
@@ -512,46 +511,20 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Builds the localised "not available for {passengerType}" sentence.
-   *
-   * TODO(commit 17 docs): add 'tooltipSelectRestrictedPassengerType' key
-   * across all locales so the message body is fully localisable as one
-   * unit (currently we glue locale fragments + English fallback).
+   * React parity (`SeatMap.js` `getSelectDisabledReason`): "<seatRestrictions>: <the seat's
+   * passenger types, localized>", e.g. "The seat is only for: children, infants". No known
+   * type left: no text.
    */
-  private buildRestrictedPassengerTypeMessage(nextPassenger: IPassenger): string {
-    const loc = this.locale;
-    // Prefer the human label the host provided (e.g. "Infant"), then the
-    // localised passenger-type abbreviation (loc['INF']), then the raw code.
-    const passengerLabel =
-      nextPassenger.passengerLabel?.trim() ||
-      (nextPassenger.passengerType ? loc[nextPassenger.passengerType] : '') ||
-      nextPassenger.passengerType ||
-      'this passenger';
-    // `seatRestrictedFor` is present in every locale (commit 3). English
-    // fallback is structurally identical so we never produce broken text.
-    const prefix = loc['seatRestrictedFor'] || 'not available for';
-    // Sentence case + period: "Not available for infant passengers."
-    const sentence = `${prefix} ${passengerLabel}`;
-    return this.capitaliseFirst(sentence) + '.';
+  private buildRestrictedPassengerTypeMessage(passengerTypes: string[]): string {
+    const allowed = JetsTooltipComponent.DEFAULT_PASSENGER_TYPES;
+    const typeStrings = passengerTypes.filter(t => allowed.includes(t)).map(t => this.locale[t] || t);
+    if (!typeStrings.length) return '';
+    return `${this.locale['seatRestrictions']}: ${typeStrings.join(', ')}`;
   }
 
-  /**
-   * Builds the localised "no passenger left to seat" sentence. There is no
-   * existing locale key for this — leave a TODO so commit 17/docs can add a
-   * dedicated key across all locales. For now use an English fallback so the
-   * AT user still gets a meaningful explanation.
-   *
-   * TODO(commit 17 docs): add 'tooltipSelectNoPassengerLeft' key across all
-   * locales (constants.ts is owned by commit 4 in parallel — do not touch).
-   */
+  /** React parity: the locale `noPassengerToSelect` text. */
   private buildNoPassengerLeftMessage(): string {
-    // English fallback only — no locale key yet. Document the gap above.
-    return 'No passenger available to assign to this seat.';
-  }
-
-  private capitaliseFirst(s: string): string {
-    if (!s) return s;
-    return s.charAt(0).toUpperCase() + s.slice(1);
+    return this.locale['noPassengerToSelect'];
   }
 
   /**

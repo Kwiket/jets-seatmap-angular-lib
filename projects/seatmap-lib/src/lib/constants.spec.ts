@@ -115,3 +115,34 @@ describe('LOCALES_MAP', () => {
     expect(missing).toEqual([]);
   });
 });
+
+// Texts copied from the React lib (src/common/i18n.languages.js).
+const REACT_TEXTS: Record<string, Record<string, string>> = {
+  EN: { noFloorStorage: 'No floor storage allowed' },
+  RU: { noFloorStorage: 'Хранение на полу запрещено' },
+  CN: { noFloorStorage: '禁止在地面存放物品' },
+  DE: { noFloorStorage: 'Keine Ablage am Boden erlaubt' },
+  FR: { noFloorStorage: 'Rangement au sol non autorisé' },
+  'FR-CA': { noFloorStorage: 'Rangement au sol non autorisé' },
+  ES: { noFloorStorage: 'No se permite almacenamiento en el suelo' },
+  IT: { noFloorStorage: 'Non è consentito riporre bagagli a terra', free: 'gratuito' },
+  PT: { noFloorStorage: 'Não é permitido guardar bagagem no chão' },
+  'PT-BR': { noFloorStorage: 'Não é permitido guardar bagagem no chão' },
+  AR: { noFloorStorage: 'لا يُسمح بوضع الأمتعة على الأرض', free: 'مجانًا' },
+  JA: { noFloorStorage: '床への荷物の収納は不可' },
+  KO: { noFloorStorage: '바닥에 짐 보관 불가', unavailable: '이용 불가' },
+  TR: { noFloorStorage: 'Yere eşya konulmasına izin verilmez', unavailable: 'Uygun değil' },
+  NL: { noFloorStorage: 'Opbergen op de vloer niet toegestaan' },
+  PL: { noFloorStorage: 'Przechowywanie na podłodze niedozwolone', free: 'bezpłatnie' },
+  CS: { noFloorStorage: 'Odkládání na podlahu není povoleno' },
+  UK: { noFloorStorage: 'Зберігання на підлозі заборонено' },
+  VI: { noFloorStorage: 'Không được để hành lý dưới sàn', unavailable: 'Không khả dụng' },
+};
+
+describe('LOCALES_MAP texts', () => {
+  it.each(Object.keys(REACT_TEXTS))('should use the React lib texts in %s', lang => {
+    for (const [key, text] of Object.entries(REACT_TEXTS[lang])) {
+      expect(LOCALES_MAP[lang][key]).toBe(text);
+    }
+  });
+});

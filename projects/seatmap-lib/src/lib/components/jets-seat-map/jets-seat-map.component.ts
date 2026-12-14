@@ -463,28 +463,18 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   // ─── A11y landmark / skip-link helpers ──────────────────────────────────
   /**
-   * Visually-hidden <h2> text that names the region landmark. Combines a
-   * localised "seat map" label with the active deck's title when present so
-   * AT users hear something concrete instead of a generic "Seat map".
-   * TODO(commit 17 docs): add a dedicated 'seatMap' locale key — until then
-   * we synthesise the label from 'gridLabel' (added in commit 3) or fall
-   * back to English.
+   * Visually-hidden <h2> text that names the region landmark: the localised
+   * 'gridLabel' ("Seat map"), like the React lib.
    */
   get mapHeadingText(): string {
     const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
-    const base = locale['gridLabel'] || 'Seat map';
-    const cabin = this.content[this.activeDeckIndex]?.title || this.content[0]?.title || '';
-    return cabin ? `${base} — ${cabin}` : base;
+    return locale['gridLabel'] || 'Seat map';
   }
 
-  /**
-   * Label for the visually-hidden-until-focus skip link. Honours the
-   * 'skipSeatmap' locale key when present; English fallback otherwise.
-   * TODO(commit 17 docs): add 'skipSeatmap' to all locales.
-   */
+  /** Label for the visually-hidden-until-focus skip link: the 'skipSeatMap' locale key, like the React lib. */
   get skipLinkLabel(): string {
     const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
-    return locale['skipSeatmap'] || 'Skip seat map';
+    return locale['skipSeatMap'] || 'Skip seat map';
   }
 
   // ─── Component overrides (React-parity API) ──────────────────────────────
@@ -904,10 +894,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return this.wcagFlags.alternativeView === 'auto';
   }
 
-  /** Localised label for the toggle button (English fallback). */
+  /** Localised label for the toggle button (English fallback), like the React lib. */
   get viewToggleLabel(): string {
-    // TODO(commit 17 docs): add 'viewAsList' / 'viewAsMap' locale keys.
-    return this.effectiveView === 'list' ? 'View as map' : 'View as list';
+    const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
+    return this.effectiveView === 'list'
+      ? locale['viewAsMap'] || 'View as map'
+      : locale['viewAsList'] || 'View as list';
   }
 
   /** Flip user override; viewport changes will no longer override. */
