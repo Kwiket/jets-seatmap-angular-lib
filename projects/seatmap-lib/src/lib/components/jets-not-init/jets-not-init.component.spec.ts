@@ -44,4 +44,18 @@ describe('JetsNotInitComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent ?? '').not.toBe('');
   });
+
+  it('spins the spinner only when reduced motion is not requested, like the React lib', () => {
+    fixture.detectChanges();
+    const css = Array.from(document.querySelectorAll('style'))
+      .map(st => st.textContent ?? '')
+      .join('\n')
+      .replace(/\s+/g, ' ');
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: ?no-preference\) ?\{ ?\.jets-not-init--spinner\[[^\]]+\] ?\{ ?animation: ?[^;}]*jets-spin/
+    );
+    // No animation outside the media query.
+    const outside = css.replace(/@media \(prefers-reduced-motion: ?no-preference\) ?\{[^}]*\}[^}]*\}/, '');
+    expect(outside).not.toMatch(/animation: ?[^;}]*jets-spin/);
+  });
 });

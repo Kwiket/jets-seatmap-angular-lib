@@ -8,7 +8,6 @@ import {
   Input,
   Output,
   Type,
-  ViewChild,
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
@@ -74,8 +73,10 @@ let _tooltipDialogUid = 0;
         [class.jets-tooltip--side-panel]="sidePanel"
         [class.jets-tooltip--horizontal]="data.horizontal"
         [attr.role]="sidePanel ? 'region' : dialogMode ? 'dialog' : null"
-        [attr.aria-labelledby]="sidePanel || dialogMode ? headerTitleId : null"
-        [attr.aria-describedby]="(sidePanel || dialogMode) && describedById ? describedById : null"
+        [attr.aria-modal]="!sidePanel && dialogMode ? 'false' : null"
+        [attr.aria-label]="!sidePanel && dialogMode ? dialogLabel : null"
+        [attr.aria-labelledby]="sidePanel ? headerTitleId : null"
+        [attr.aria-describedby]="sidePanel && describedById ? describedById : null"
         (keydown)="dialogMode ? onDialogKeydown($event) : null"
         [style.top.px]="sidePanel ? null : data.top"
         [style.left.px]="data.horizontal ? data.left : null"
@@ -167,7 +168,6 @@ let _tooltipDialogUid = 0;
 
               @if (data.seat.passenger) {
                 <button
-                  #primaryActionBtn
                   class="jets-btn jets-tooltip--btn jets-select-btn"
                   [style.color]="colorTheme?.tooltipSelectButtonTextColor || ''"
                   [style.background-color]="colorTheme?.tooltipSelectButtonBackgroundColor || ''"
@@ -179,7 +179,6 @@ let _tooltipDialogUid = 0;
               } @else {
                 @let _reason = getSelectDisabledReason();
                 <button
-                  #primaryActionBtn
                   class="jets-btn jets-tooltip--btn jets-select-btn"
                   [class.jets-select-btn--aria-disabled]="_reason.disabled"
                   [style.color]="colorTheme?.tooltipSelectButtonTextColor || ''"
@@ -212,15 +211,6 @@ export class JetsTooltipComponent implements AfterViewInit {
   private host: ElementRef<HTMLElement> = inject(ElementRef);
 
   /**
-   * Primary action button (Select when no passenger, Unselect when seat carries
-   * one). Used by `ngAfterViewInit` to move keyboard focus into the dialog so
-   * keyboard / AT users land on the most likely action (WCAG 2.4.3 Focus Order).
-   * Optional because the actions block is gated behind `showActions` and we
-   * must never throw when the host renders the tooltip without action buttons.
-   */
-  @ViewChild('primaryActionBtn') primaryActionBtnRef?: ElementRef<HTMLButtonElement>;
-
-  /**
    * Optional override for the tooltip view (presentational layer). When provided,
    * the override component receives `data`, `isSelectAvailable`, `showActions`,
    * `showPrice`, `colorTheme`, `sidePanel` as inputs. Mirrors React's
@@ -250,8 +240,10 @@ export class JetsTooltipComponent implements AfterViewInit {
   @Input() showSelectRestrictionReason = false;
   /**
    * WCAG opt-in: render the (non-sidePanel) tooltip with the full dialog
-   * contract — `role="dialog"`, `aria-labelledby` + `aria-describedby` on
-   * the wrapper. The parent flips this via `config.wcag.tooltipDialog`.
+   * contract, like the React lib — `role="dialog"`, `aria-modal="false"` and
+   * `aria-label` (the seat title) on the wrapper, focus on the last enabled
+   * button, Arrow / Home / End move between the enabled buttons. The parent
+   * flips this via `config.wcag.tooltipDialog`.
    *
    * Escape is not handled here: it bubbles to the seat map, which closes the
    * tooltip only with `config.wcag.keyboardNavigation` (same as the React lib).
@@ -322,6 +314,13 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (this.amenities.length) return this.amenitiesId;
     if (this.dimensions.length) return this.dimensionsId;
     return null;
+  }
+
+  /** Dialog name: the header title text without the price, like the React lib. */
+  get dialogLabel(): string | null {
+    const seat = this.data?.seat;
+    const title = `${seat?.name || seat?.rowName || this.getClassType()} ${seat?.number ?? ''}`.trim();
+    return title || null;
   }
 
   get locale(): Record<string, string> {
@@ -572,11 +571,11 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (!this.dialogMode) return;
     setTimeout(() => {
       try {
-        // Prefer the primary action (Select / Unselect). When Select is
-        // missing, fall back to the first focusable button (Cancel). With no
+        // Like the React lib: focus the last enabled button (Select /
+        // Unselect; Cancel when Select is blocked or read-only). With no
         // buttons at all focus stays on the trigger seat; Escape still closes.
-        const target = this.primaryActionBtnRef?.nativeElement ?? this._focusableButtons()[0];
-        target?.focus({ preventScroll: true });
+        const btns = this._focusableButtons();
+        btns[btns.length - 1]?.focus({ preventScroll: true });
       } catch {
         /* no-op: jsdom and old browsers may throw on focus options */
       }
@@ -584,40 +583,44 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Focusable buttons inside the tooltip, in DOM order (Cancel,
-   * Select / Unselect). Drives the auto-focus fallback and arrow-key roving.
+   * Enabled action buttons, in DOM order (Cancel, Select / Unselect). A
+   * blocked Select (`aria-disabled`) counts as disabled here, like the native
+   * `disabled` Select of the React lib. Drives the auto-focus and key roving.
    */
   private _focusableButtons(): HTMLButtonElement[] {
-    return Array.from(this.host.nativeElement.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+    return Array.from(
+      this.host.nativeElement.querySelectorAll<HTMLButtonElement>(
+        '.jets-tooltip--btns-block button:not([disabled]):not([aria-disabled="true"])'
+      )
+    );
   }
 
   /**
-   * Arrow-key roving between the dialog's buttons. The tooltip lives inside
-   * the seat-grid container, so without `stopPropagation` these keys would
-   * bubble to the grid and move seat focus out of the open dialog. Active
-   * only in dialog mode; Tab still works natively as the standard path.
+   * Key roving between the dialog's enabled buttons, like the React lib:
+   * ArrowRight / ArrowDown next, ArrowLeft / ArrowUp previous (wrapping),
+   * Home first, End last. The tooltip lives inside the seat-grid container,
+   * so `stopPropagation` keeps these keys from moving seat focus, and
+   * `preventDefault` stops the page from scrolling. Tab still works natively.
    */
   onDialogKeydown(event: KeyboardEvent): void {
     if (!this.dialogMode) return;
-    if (
-      event.key !== 'ArrowLeft' &&
-      event.key !== 'ArrowRight' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'ArrowDown'
-    ) {
-      return;
+    const btns = this._focusableButtons();
+    if (btns.length === 0) return;
+    const active = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLButtonElement | null;
+    const current = Math.max(active ? btns.indexOf(active) : -1, 0);
+    let next: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      next = (current + 1) % btns.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      next = (current - 1 + btns.length) % btns.length;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = btns.length - 1;
     }
-    // Keep the keystroke inside the dialog regardless of how many buttons
-    // there are, so it never leaks to the grid navigation handler.
+    if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    const btns = this._focusableButtons();
-    if (btns.length < 2) return;
-    const active = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null;
-    const current = active ? btns.indexOf(active as HTMLButtonElement) : -1;
-    const dir = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
-    const start = current < 0 ? 0 : current;
-    const next = (start + dir + btns.length) % btns.length;
-    btns[next].focus();
+    btns[next].focus({ preventScroll: true });
   }
 }

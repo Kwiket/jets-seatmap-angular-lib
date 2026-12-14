@@ -711,6 +711,31 @@ describe('JetsTooltipComponent', () => {
   });
 
   // ─── Dialog ARIA contract (commit 11) ──────────────────────────────────
+  describe('Dialog contract off (wcag.tooltipDialog not set)', () => {
+    it('renders no dialog attributes and handles no keys', async () => {
+      const sentinel = document.createElement('button');
+      document.body.appendChild(sentinel);
+      sentinel.focus();
+
+      component.data = makeTooltipData({ seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }) });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      for (const attr of ['role', 'aria-modal', 'aria-label', 'aria-labelledby', 'aria-describedby']) {
+        expect(outer.hasAttribute(attr)).toBe(false);
+      }
+      expect(document.activeElement).toBe(sentinel);
+
+      const ev = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      outer.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      document.body.removeChild(sentinel);
+    });
+  });
+
   describe('Dialog ARIA contract', () => {
     beforeEach(() => {
       // Dialog role + ARIA wiring are opt-in via `wcag.tooltipDialog`,
@@ -718,15 +743,28 @@ describe('JetsTooltipComponent', () => {
       component.dialogMode = true;
     });
 
-    it('non-sidePanel: outer div has role="dialog" and NO aria-modal', () => {
-      // Decisions log 2026-06-04: tooltip is non-modal — the map is not
-      // overlaid, click-outside closes the tooltip, so aria-modal would lie.
-      component.data = makeTooltipData();
+    it('non-sidePanel: outer div has role="dialog", aria-modal="false" and aria-label from the title, like React', () => {
+      component.data = makeTooltipData({ seat: makeSeat({ number: '14B' }) });
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      const title = (fixture.nativeElement.querySelector('.jets-tooltip--header-title span') as HTMLElement)
+        .textContent;
       expect(outer.getAttribute('role')).toBe('dialog');
-      expect(outer.hasAttribute('aria-modal')).toBe(false);
+      expect(outer.getAttribute('aria-modal')).toBe('false');
+      expect(outer.getAttribute('aria-label')).toBe(title?.trim());
+      expect(outer.getAttribute('aria-label')).toContain('14B');
+      expect(outer.hasAttribute('aria-labelledby')).toBe(false);
+    });
+
+    it('non-sidePanel dialog has no aria-describedby, like React (amenities are not read on open)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }),
+      });
+      fixture.detectChanges();
+
+      const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      expect(outer.hasAttribute('aria-describedby')).toBe(false);
     });
 
     it('sidePanel branch: outer div has role="region" (NOT "dialog")', () => {
@@ -737,10 +775,13 @@ describe('JetsTooltipComponent', () => {
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
       expect(outer.getAttribute('role')).toBe('region');
       expect(outer.getAttribute('role')).not.toBe('dialog');
+      expect(outer.hasAttribute('aria-modal')).toBe(false);
+      expect(outer.hasAttribute('aria-label')).toBe(false);
     });
 
-    it('aria-labelledby points at the header title element whose text is the seat label', () => {
+    it('sidePanel: aria-labelledby points at the header title element whose text is the seat label', () => {
       component.data = makeTooltipData({ seat: makeSeat({ number: '14B' }) });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -752,10 +793,11 @@ describe('JetsTooltipComponent', () => {
       expect(labelEl.textContent).toContain('14B');
     });
 
-    it('aria-describedby targets the amenities block when amenities are present', () => {
+    it('sidePanel: aria-describedby targets the amenities block when amenities are present', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }),
       });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -765,13 +807,14 @@ describe('JetsTooltipComponent', () => {
       expect(target?.classList.contains('jets-tooltip--amenities')).toBe(true);
     });
 
-    it('aria-describedby falls back to the dimensions block when only dimensions are present', () => {
+    it('sidePanel: aria-describedby falls back to the dimensions block when only dimensions are present', () => {
       component.data = makeTooltipData({
         seat: makeSeat({
           features: [],
           measurements: [{ title: 'Seat pitch', key: 'pitch', value: '32"' }],
         }),
       });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -866,7 +909,33 @@ describe('JetsTooltipComponent', () => {
       document.body.removeChild(sentinel);
     });
 
-    it('ArrowLeft / ArrowRight rove focus between the dialog buttons', () => {
+    it('focuses Cancel on open when Select is blocked (last enabled button, like React)', async () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'] }),
+        nextPassenger: { id: 'p1', passengerType: 'INF', passengerLabel: 'Infant' },
+      });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      const selectBtn = fixture.nativeElement.querySelector('.jets-select-btn') as HTMLButtonElement;
+      expect(selectBtn.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.jets-cancel-btn'));
+    });
+
+    it('focuses Cancel on open when Unselect is read-only', async () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passenger: { id: 'p1', abbr: 'AT', passengerLabel: 'Alex', readOnly: true } }),
+      });
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.jets-cancel-btn'));
+    });
+
+    it('ArrowLeft / ArrowRight / ArrowUp / ArrowDown rove focus between the dialog buttons', () => {
       component.data = makeTooltipData();
       component.isSelectAvailable = true;
       fixture.detectChanges();
@@ -880,6 +949,50 @@ describe('JetsTooltipComponent', () => {
 
       component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
       expect(document.activeElement).toBe(selectBtn);
+
+      component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+      expect(document.activeElement).toBe(cancelBtn);
+
+      component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      expect(document.activeElement).toBe(selectBtn);
+    });
+
+    it('Home / End jump to the first / last button and stop the page from scrolling', () => {
+      component.data = makeTooltipData();
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+
+      const cancelBtn = fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement;
+      const selectBtn = fixture.nativeElement.querySelector('.jets-select-btn') as HTMLButtonElement;
+
+      selectBtn.focus();
+      const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      const homeStop = vi.spyOn(home, 'stopPropagation');
+      component.onDialogKeydown(home);
+      expect(document.activeElement).toBe(cancelBtn);
+      expect(home.defaultPrevented).toBe(true);
+      expect(homeStop).toHaveBeenCalled();
+
+      const end = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+      component.onDialogKeydown(end);
+      expect(document.activeElement).toBe(selectBtn);
+      expect(end.defaultPrevented).toBe(true);
+    });
+
+    it('keys skip a blocked Select (aria-disabled), like the disabled Select in React', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'] }),
+        nextPassenger: { id: 'p1', passengerType: 'INF', passengerLabel: 'Infant' },
+      });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+
+      const cancelBtn = fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement;
+      cancelBtn.focus();
+      for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+        component.onDialogKeydown(new KeyboardEvent('keydown', { key }));
+        expect(document.activeElement).toBe(cancelBtn);
+      }
     });
 
     it('onDialogKeydown stops arrow keys from bubbling to the grid', () => {
@@ -887,20 +1000,32 @@ describe('JetsTooltipComponent', () => {
       component.isSelectAvailable = true;
       fixture.detectChanges();
 
-      const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+      const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
       const stopSpy = vi.spyOn(ev, 'stopPropagation');
       component.onDialogKeydown(ev);
       expect(stopSpy).toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(true);
     });
 
-    it('onDialogKeydown ignores non-arrow keys so they bubble normally', () => {
+    it('onDialogKeydown ignores other keys so they bubble normally', () => {
       component.data = makeTooltipData();
       fixture.detectChanges();
 
-      const ev = new KeyboardEvent('keydown', { key: 'a', bubbles: true });
+      const ev = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
       const stopSpy = vi.spyOn(ev, 'stopPropagation');
       component.onDialogKeydown(ev);
       expect(stopSpy).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
+    });
+
+    it('onDialogKeydown does nothing when there are no action buttons', () => {
+      component.data = makeTooltipData();
+      component.showActions = false;
+      fixture.detectChanges();
+
+      const ev = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      component.onDialogKeydown(ev);
+      expect(ev.defaultPrevented).toBe(false);
     });
 
     it('Escape inside the tooltip does not close it here and bubbles to the seat map (React parity)', () => {

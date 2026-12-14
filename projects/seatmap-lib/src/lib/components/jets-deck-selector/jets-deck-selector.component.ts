@@ -32,30 +32,39 @@ const BUTTON_SVG = (stroke: string) => `
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- N = 2: toggle switch -->
+    <!-- N = 2: toggle, like the React lib: a plain element by default; a
+         keyboard-operable switch only with wcag.landmarksAndSkipLink. -->
     @if (decks.length === 2) {
-      <button
-        type="button"
-        class="jets-deck-selector jets-deck-selector--switch"
-        role="switch"
-        [attr.aria-checked]="activeIndex !== 0 ? 'true' : 'false'"
-        [attr.aria-label]="toggleLabel"
-        [style.transform]="iconRotation"
-        [style.background]="fillColor"
-        [style.height.px]="selectorSize"
-        [style.width.px]="selectorSize"
-        (click)="onToggle()"
-        (keydown.enter)="onToggle(); $event.preventDefault()"
-        (keydown.space)="onToggle(); $event.preventDefault()"
-        [innerHTML]="iconSvg"
-      ></button>
+      @if (switchSemantics) {
+        <div
+          class="jets-deck-selector jets-deck-selector--switch"
+          role="switch"
+          tabindex="0"
+          [attr.aria-checked]="activeIndex !== 0 ? 'true' : 'false'"
+          [attr.aria-label]="switchLabel"
+          [style.transform]="iconRotation"
+          [style.background]="fillColor"
+          [style.height.px]="selectorSize"
+          [style.width.px]="selectorSize"
+          (click)="onToggle()"
+          (keydown)="onSwitchKeydown($event)"
+        >
+          <span aria-hidden="true" style="display: contents" [innerHTML]="iconSvg"></span>
+        </div>
+      } @else {
+        <div
+          class="jets-deck-selector jets-deck-selector--switch"
+          [style.transform]="iconRotation"
+          [style.background]="fillColor"
+          [style.height.px]="selectorSize"
+          [style.width.px]="selectorSize"
+          (click)="onToggle()"
+          [innerHTML]="iconSvg"
+        ></div>
+      }
     } @else if (decks.length >= 3) {
       <!-- N >= 3: tablist -->
-      <div
-        class="jets-deck-selector jets-deck-selector--tablist"
-        role="tablist"
-        [attr.aria-label]="tablistLabel"
-      >
+      <div class="jets-deck-selector jets-deck-selector--tablist" role="tablist" [attr.aria-label]="tablistLabel">
         @for (deck of decks; track deck.number; let i = $index) {
           <button
             #tabBtn
@@ -101,6 +110,8 @@ const BUTTON_SVG = (stroke: string) => `
         font: inherit;
         color: inherit;
         line-height: 0;
+        /* Keep the size the button had: the 2-deck toggle is a <div> now. */
+        box-sizing: border-box;
       }
 
       .jets-deck-selector--tablist {
@@ -172,6 +183,12 @@ export class JetsDeckSelectorComponent implements OnChanges {
    * so AT users get the role=tab → role=tabpanel relationship.
    */
   @Input() deckPanelIdBase = 'jets-deck-panel';
+  /**
+   * N=2 only. When true (the seat map passes `wcag.landmarksAndSkipLink`), the
+   * toggle is a `role="switch"` with a label, a Tab stop and Enter / Space.
+   * When false it is a plain clickable element, like the React lib.
+   */
+  @Input() switchSemantics = false;
   @Output() selectDeck = new EventEmitter<number>();
 
   @ViewChildren('tabBtn') tabButtons?: QueryList<ElementRef<HTMLButtonElement>>;
@@ -207,20 +224,9 @@ export class JetsDeckSelectorComponent implements OnChanges {
     return LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
   }
 
-  /**
-   * Label for the N=2 switch. Describes the action of flipping decks rather
-   * than the current state, which is conveyed by aria-checked.
-   * TODO(commit 17 docs): add 'switchDeck' / 'showDeck' keys to all locales;
-   * for now we fall back to English plus the localised "deck" word.
-   */
-  get toggleLabel(): string {
-    const deckWord = this.locale['deck'] || 'Deck';
-    const otherIndex = this.activeIndex === 0 ? 1 : 0;
-    const other = this.decks[otherIndex];
-    const otherTitle = other?.title || `${deckWord} ${other?.number ?? otherIndex + 1}`;
-    // TODO(commit 17 docs): add 'switchToDeck' to LOCALES_MAP for full i18n.
-    const showWord = this.locale['switchToDeck'] || 'Switch to';
-    return `${showWord} ${otherTitle}`;
+  /** Label for the N=2 switch, like the React lib (locale `switchDeck`). */
+  get switchLabel(): string {
+    return this.locale['switchDeck'] || 'Switch deck';
   }
 
   /**
@@ -243,6 +249,14 @@ export class JetsDeckSelectorComponent implements OnChanges {
   /** Stable id used by aria-controls and matched by the seat-map deck panel. */
   deckPanelId(index: number): string {
     return `${this.deckPanelIdBase}-${index}`;
+  }
+
+  /** Enter / Space toggle the N=2 switch (`switchSemantics` only). */
+  onSwitchKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+      event.preventDefault();
+      this.onToggle();
+    }
   }
 
   onToggle(): void {

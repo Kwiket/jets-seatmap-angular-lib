@@ -61,57 +61,106 @@ describe('JetsDeckSelectorComponent', () => {
     expect(component.activeIndex).toBe(1);
   });
 
-  // ─── N=2: role=switch semantics ─────────────────────────────────────────
-  describe('N=2 (switch mode)', () => {
+  // ─── N=2: plain element by default, role=switch with the flag ──────────
+  describe('N=2, switchSemantics off (default, like the React lib)', () => {
     beforeEach(() => {
-      component.decks = [makeDeck(1, 'Lower'), makeDeck(2, 'Upper')];
-      component.activeIndex = 0;
+      // setInput runs ngOnChanges, which builds the glyph.
+      fixture.componentRef.setInput('decks', [makeDeck(1, 'Lower'), makeDeck(2, 'Upper')]);
+      fixture.componentRef.setInput('activeIndex', 0);
       fixture.detectChanges();
     });
 
-    it('renders a <button role="switch"> with aria-checked reflecting activeIndex', () => {
-      const btn0 = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
-      expect(btn0).toBeTruthy();
-      expect(btn0.getAttribute('aria-checked')).toBe('false');
-
-      // Use componentRef.setInput so OnPush picks up the @Input change
-      // (Angular 21 requires this for input mutations in tests).
-      fixture.componentRef.setInput('activeIndex', 1);
-      fixture.detectChanges();
-      const btn1 = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
-      expect(btn1.getAttribute('aria-checked')).toBe('true');
-    });
-
-    it('exposes an aria-label that names the other deck', () => {
-      const btn = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
-      const label = btn.getAttribute('aria-label') || '';
-      // Switch is visible while activeIndex=0 → label should reference the
-      // OTHER deck (Upper).
-      expect(label).toContain('Upper');
+    it('renders a plain <div> with no role, no aria, no tab stop', () => {
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.tagName).toBe('DIV');
+      expect(el.hasAttribute('role')).toBe(false);
+      expect(el.hasAttribute('aria-checked')).toBe(false);
+      expect(el.hasAttribute('aria-label')).toBe(false);
+      expect(el.hasAttribute('tabindex')).toBe(false);
+      expect(fixture.nativeElement.querySelector('button')).toBeNull();
+      // Glyph sits straight in the element, like the React lib with WCAG off.
+      expect(Array.from(el.children).some(c => c.tagName.toLowerCase() === 'svg')).toBe(true);
     });
 
     it('emits selectDeck with the next index on click', () => {
       const spy = vi.fn();
       component.selectDeck.subscribe(spy);
-      const btn = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
-      btn.click();
+      (fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement).click();
+      expect(spy).toHaveBeenCalledWith(1);
+    });
+
+    it('ignores Enter / Space (not keyboard-operable without the flag)', () => {
+      const spy = vi.fn();
+      component.selectDeck.subscribe(spy);
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      expect(spy).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
+    });
+  });
+
+  describe('N=2, switchSemantics on (wcag.landmarksAndSkipLink)', () => {
+    beforeEach(() => {
+      component.decks = [makeDeck(1, 'Lower'), makeDeck(2, 'Upper')];
+      component.activeIndex = 0;
+      fixture.componentRef.setInput('switchSemantics', true);
+      fixture.detectChanges();
+    });
+
+    it('renders a <div role="switch"> with aria-checked reflecting activeIndex and a tab stop', () => {
+      const el0 = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
+      expect(el0.tagName).toBe('DIV');
+      expect(el0.getAttribute('aria-checked')).toBe('false');
+      expect(el0.getAttribute('tabindex')).toBe('0');
+
+      // Use componentRef.setInput so OnPush picks up the @Input change
+      // (Angular 21 requires this for input mutations in tests).
+      fixture.componentRef.setInput('activeIndex', 1);
+      fixture.detectChanges();
+      const el1 = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
+      expect(el1.getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('labels the switch with the locale switchDeck text, like the React lib', () => {
+      const el = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
+      expect(el.getAttribute('aria-label')).toBe('Switch deck');
+
+      fixture.componentRef.setInput('lang', 'RU');
+      fixture.detectChanges();
+      expect(el.getAttribute('aria-label')).toBe('Переключить палубу');
+    });
+
+    it('hides the glyph from assistive tech', () => {
+      const el = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
+      const span = el.querySelector('span[aria-hidden="true"]') as HTMLElement;
+      expect(span.parentElement).toBe(el);
+      expect(span).toBeTruthy();
+      expect(span.querySelector('svg')).toBeTruthy();
+    });
+
+    it('emits selectDeck with the next index on click', () => {
+      const spy = vi.fn();
+      component.selectDeck.subscribe(spy);
+      (fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement).click();
       expect(spy).toHaveBeenCalledWith(1);
     });
 
     it('emits selectDeck on Enter key', () => {
       const spy = vi.fn();
       component.selectDeck.subscribe(spy);
-      const btn = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
-      btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      const el = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       expect(spy).toHaveBeenCalledWith(1);
     });
 
     it('emits selectDeck on Space key and prevents default scroll', () => {
       const spy = vi.fn();
       component.selectDeck.subscribe(spy);
-      const btn = fixture.nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
+      const el = fixture.nativeElement.querySelector('[role="switch"]') as HTMLElement;
       const ev = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
-      btn.dispatchEvent(ev);
+      el.dispatchEvent(ev);
       expect(spy).toHaveBeenCalledWith(1);
       expect(ev.defaultPrevented).toBe(true);
     });
