@@ -164,7 +164,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   private _flightId: string | null = null;
   private _prevLang: string | null = null;
   private _prevUnits: string | null = null;
-  private _prevSeatJumpToLabel: string | null = null;
 
   // ─── Alternative-view (list vs grid) state ──────────────────────────────
   /**
@@ -802,26 +801,22 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       }
     }
 
-    // seatJumpTo: scroll to and open tooltip for a specific seat. Tracked by value
-    // so reassigning the same label does not re-trigger the jump.
-    if (changes['seatJumpTo'] && this.isSeatMapInited) {
-      const label = this.seatJumpTo?.seatLabel ?? null;
-      if (label && label !== this._prevSeatJumpToLabel) {
-        this._prevSeatJumpToLabel = label;
-        this._jumpToSeat(label);
-      } else if (!label) {
-        this._prevSeatJumpToLabel = null;
-      }
+    // seatJumpTo: scroll to and open tooltip for a specific seat. Like React
+    // (SeatMap.js:419-436), every new object jumps, also to the same seat again.
+    if (changes['seatJumpTo'] && this.isSeatMapInited && this.seatJumpTo) {
+      this._jumpToSeat(this.seatJumpTo.seatLabel);
     }
   }
 
   private _jumpToSeat(seatLabel: string): void {
-    const label = seatLabel.trim().toUpperCase();
+    const label = String(seatLabel ?? '')
+      .trim()
+      .toUpperCase();
     // Find seat across all decks
     for (let di = 0; di < this.content.length; di++) {
       for (const row of this.content[di].rows) {
         for (const seat of row.seats) {
-          if (seat.number?.toUpperCase() === label) {
+          if (label && seat.number?.toUpperCase() === label) {
             // Switch deck if needed
             if (di !== this.activeDeckIndex) {
               this.activeDeckIndex = di;
@@ -841,7 +836,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
                   behavior: prefersReducedMotion ? 'auto' : 'smooth',
                   block: 'center',
                 });
-                this.onSeatClick({ seat, element: el });
+                // Like React (JetsSeat.js:198-206): open the tooltip in every
+                // mode; a jump never selects a seat.
+                this._showTooltip({ seat, element: el });
                 this._announceMovedToSeat(seat);
               } else {
                 this._announceSeatNotFound(seatLabel);
@@ -852,7 +849,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         }
       }
     }
-    // No seat matched the label in any deck.
+    // No seat matched the label in any deck. Like React (SeatMap.js:425-429),
+    // close the open tooltip.
+    if (this.activeTooltip) {
+      this.activeTooltip = null;
+      this.activeTooltipChanged.emit(null);
+      this.cdr.markForCheck();
+    }
     this._announceSeatNotFound(seatLabel);
   }
 
