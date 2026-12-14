@@ -1310,14 +1310,14 @@ describe('JetsSeatMapComponent', () => {
       expect(spy).toHaveBeenCalledWith('1A');
     });
 
-    it('should NOT re-jump when the same seatLabel is assigned twice', () => {
+    it('should jump again when a new object with the same seatLabel is passed (React parity)', () => {
       component.seatJumpTo = { seatLabel: '1A' };
       component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
 
       const spy = vi.spyOn(component as any, '_jumpToSeat').mockImplementation(() => {});
       component.seatJumpTo = { seatLabel: '1A' };
       component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, { seatLabel: '1A' }));
-      expect(spy).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledWith('1A');
     });
 
     it('should NOT jump on unrelated config-only changes', () => {
@@ -1335,17 +1335,143 @@ describe('JetsSeatMapComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('should reset tracking when seatJumpTo is cleared, allowing the same label later', () => {
-      component.seatJumpTo = { seatLabel: '1A' };
-      component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
-
+    it('should do nothing when seatJumpTo is cleared (tooltip stays)', () => {
+      const tooltip = { seat: makeSeat() } as any;
+      component.activeTooltip = tooltip;
+      const spy = vi.spyOn(component as any, '_jumpToSeat');
       component.seatJumpTo = undefined;
       component.ngOnChanges(makeSeatJumpToChange(undefined, { seatLabel: '1A' }));
+      expect(spy).not.toHaveBeenCalled();
+      expect(component.activeTooltip).toBe(tooltip);
+    });
 
-      const spy = vi.spyOn(component as any, '_jumpToSeat').mockImplementation(() => {});
-      component.seatJumpTo = { seatLabel: '1A' };
-      component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
-      expect(spy).toHaveBeenCalledWith('1A');
+    describe('jump result (React parity)', () => {
+      let seatEl: HTMLElement;
+
+      function stubSeatElement(): void {
+        seatEl = document.createElement('div');
+        seatEl.setAttribute('data-seat-number', '1A');
+        Object.defineProperty(component, 'mapContainer', {
+          value: { nativeElement: { querySelector: (sel: string) => (sel.includes('"1A"') ? seatEl : null) } },
+          configurable: true,
+        });
+      }
+
+      function jump(seatLabel: string): void {
+        vi.useFakeTimers();
+        try {
+          component.seatJumpTo = { seatLabel };
+          component.ngOnChanges(makeSeatJumpToChange({ seatLabel }, undefined));
+          vi.advanceTimersByTime(160);
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+
+      function spies() {
+        const tooltipRequested = vi.fn();
+        const seatSelected = vi.fn();
+        const seatMouseClick = vi.fn();
+        const activeTooltipChanged = vi.fn();
+        component.tooltipRequested.subscribe(tooltipRequested);
+        component.seatSelected.subscribe(seatSelected);
+        component.seatMouseClick.subscribe(seatMouseClick);
+        component.activeTooltipChanged.subscribe(activeTooltipChanged);
+        return { tooltipRequested, seatSelected, seatMouseClick, activeTooltipChanged };
+      }
+
+      let savedDescriptor: PropertyDescriptor | undefined;
+      let hadOntouchstart = false;
+
+      beforeEach(() => {
+        // Non-touch device, so `tooltipOnHover` is active (same setup as the hover-mode click tests).
+        resetCachedEnvironmentInfo();
+        const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+        hadOntouchstart = Object.prototype.hasOwnProperty.call(proto, 'ontouchstart');
+        if (hadOntouchstart) {
+          savedDescriptor = Object.getOwnPropertyDescriptor(proto, 'ontouchstart');
+          delete proto['ontouchstart'];
+        }
+        Object.defineProperty(navigator, 'maxTouchPoints', {
+          configurable: true,
+          get: () => 0,
+        });
+        stubSeatElement();
+        // A passenger is waiting, so a select would be possible if the jump tried one.
+        mockService.getNextPassenger.mockReturnValue({ id: 'p1', passengerType: 'ADT' } as any);
+      });
+
+      afterEach(() => {
+        const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+        if (hadOntouchstart && savedDescriptor) {
+          Object.defineProperty(proto, 'ontouchstart', savedDescriptor);
+        }
+        resetCachedEnvironmentInfo();
+      });
+
+      it('opens the tooltip and emits tooltipRequested in click mode', () => {
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.tooltipRequested.mock.calls[0][0].seat.label).toBe('1A');
+        expect(s.tooltipRequested.mock.calls[0][0].element).toBe(seatEl);
+        expect(component.activeTooltip).not.toBeNull();
+        expect(s.seatSelected).not.toHaveBeenCalled();
+      });
+
+      it('opens the tooltip and does not select the seat in hover mode', () => {
+        component.config = makeConfig({ tooltipOnHover: true });
+        expect(component.hideTooltipButtons).toBe(true); // hover mode on a non-touch device
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(component.activeTooltip).not.toBeNull();
+        expect(s.seatSelected).not.toHaveBeenCalled();
+        expect(mockService.selectSeatHandler).not.toHaveBeenCalled();
+      });
+
+      it('opens the tooltip and does not emit seatMouseClick in hover mode with externalPassengerManagement', () => {
+        component.config = makeConfig({ tooltipOnHover: true, externalPassengerManagement: true });
+        expect(component.hideTooltipButtons).toBe(true);
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.seatMouseClick).not.toHaveBeenCalled();
+      });
+
+      it('trims and upper-cases the label', () => {
+        const s = spies();
+        jump(' 1a ');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.tooltipRequested.mock.calls[0][0].seat.label).toBe('1A');
+      });
+
+      it('opens the tooltip again for the same seat', () => {
+        const s = spies();
+        jump('1A');
+        component.activeTooltip = null;
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(2);
+        expect(component.activeTooltip).not.toBeNull();
+      });
+
+      for (const label of ['99Z', '', '   ']) {
+        it(`closes the open tooltip when the label is not found (${JSON.stringify(label)})`, () => {
+          component.activeTooltip = { seat: makeSeat() } as any;
+          const s = spies();
+          jump(label);
+          expect(component.activeTooltip).toBeNull();
+          expect(s.activeTooltipChanged).toHaveBeenCalledWith(null);
+          expect(s.tooltipRequested).not.toHaveBeenCalled();
+        });
+      }
+
+      it('emits nothing for an unknown label when no tooltip is open', () => {
+        const s = spies();
+        jump('99Z');
+        expect(s.activeTooltipChanged).not.toHaveBeenCalled();
+        expect(s.tooltipRequested).not.toHaveBeenCalled();
+      });
     });
   });
 
