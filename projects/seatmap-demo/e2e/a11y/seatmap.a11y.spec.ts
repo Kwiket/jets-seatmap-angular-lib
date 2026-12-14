@@ -73,7 +73,7 @@ test.describe('seatmap a11y', () => {
       await page.keyboard.press('Tab');
       focusedInsideSeatmap = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
-        return !!el?.closest('.jets-seat-map__region, .jets-seatmap-header');
+        return !!el?.closest('.jets-seat-map__region');
       });
     }
     expect(focusedInsideSeatmap).toBe(true);

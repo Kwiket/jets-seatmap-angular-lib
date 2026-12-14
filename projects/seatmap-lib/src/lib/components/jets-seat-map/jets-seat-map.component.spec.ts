@@ -307,9 +307,11 @@ describe('JetsSeatMapComponent', () => {
       expect(mockService.addAbbrToPassengers).toHaveBeenCalledWith(passengers);
     });
 
-    it('should set active deck index from input', () => {
+    it('should set active deck index from input after load', async () => {
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
       component.currentDeckIndex = 1;
       fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.activeDeckIndex).toBe(1);
     });
 
@@ -615,6 +617,140 @@ describe('JetsSeatMapComponent', () => {
       component.config = makeConfig({ builtInDeckSelector: false });
       expect(component.showDeckSelector).toBe(false);
     });
+
+    // Like the React lib (SeatMap.js:277-278, 905): the selector exists only
+    // in single-deck mode and never in the list view.
+    it('should hide deck selector when singleDeckMode is false', () => {
+      fixture.componentRef.setInput('config', makeConfig({ singleDeckMode: false }));
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+      expect(fixture.nativeElement.querySelector('.jets-deck-selector')).toBeNull();
+    });
+
+    it('should hide deck selector in the list view', () => {
+      fixture.componentRef.setInput('config', makeConfig({ wcag: { alternativeView: 'list' } }));
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+      expect(fixture.nativeElement.querySelector('.jets-deck-selector')).toBeNull();
+    });
+
+    it('renders the deck selector inside the map, with no header strip above it', () => {
+      const selector = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(selector.closest('.jets-seat-map')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.jets-seatmap-header')).toBeNull();
+    });
+
+    it('places the deck selector top-right in RTL', () => {
+      fixture.componentRef.setInput('config', makeConfig({ rightToLeft: true }));
+      fixture.detectChanges();
+      const selector = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(selector.style.right).toBe('0px');
+      expect(selector.style.left).toBe('auto');
+    });
+
+    it('moves the view toggle to the left in RTL', () => {
+      fixture.componentRef.setInput('config', makeConfig({ rightToLeft: true, wcag: { alternativeView: 'auto' } }));
+      fixture.detectChanges();
+      const toggle = fixture.nativeElement.querySelector('.jets-seat-map__view-toggle') as HTMLElement;
+      expect(toggle.classList).toContain('jets-seat-map__view-toggle--rtl');
+    });
+
+    it('should not show deck selector with only one deck', async () => {
+      mockService.getSeatMapData.mockResolvedValue({ content: [makeDeckData()], media: null, availableCabins: [] });
+      component.flight = makeFlight({ id: 'one-deck' });
+      component.ngOnChanges({
+        flight: { previousValue: null, currentValue: component.flight, firstChange: false, isFirstChange: () => false },
+      } as any);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+    });
+  });
+
+  describe('currentDeckIndex on load (React parity)', () => {
+    const loadWith = async (index: number, config: Partial<IConfig> = {}) => {
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
+      component.config = makeConfig(config);
+      component.currentDeckIndex = index;
+      const spy = vi.fn();
+      component.layoutUpdated.subscribe(spy);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise(r => setTimeout(r, 0));
+      fixture.detectChanges();
+      return spy;
+    };
+
+    it('opens the given deck', async () => {
+      const spy = await loadWith(1);
+      expect(component.activeDeckIndex).toBe(1);
+      expect(spy.mock.calls[0][0]).toMatchObject({ currentDeckIndex: 1 });
+    });
+
+    for (const bad of [5, -1, 1.5]) {
+      it(`ignores ${bad} (out of range): deck 1 is shown, never an empty map`, async () => {
+        const spy = await loadWith(bad);
+        expect(component.activeDeckIndex).toBe(0);
+        expect(component.visibleDecks).toHaveLength(1);
+        expect(spy.mock.calls[0][0]).toMatchObject({ currentDeckIndex: 0 });
+      });
+    }
+
+    it('is ignored when singleDeckMode is false', async () => {
+      await loadWith(1, { singleDeckMode: false });
+      expect(component.activeDeckIndex).toBe(0);
+    });
+
+    it('is ignored on a later change when singleDeckMode is false', async () => {
+      await loadWith(0, { singleDeckMode: false });
+      component.currentDeckIndex = 1;
+      component.ngOnChanges({
+        currentDeckIndex: { previousValue: 0, currentValue: 1, firstChange: false, isFirstChange: () => false },
+      } as any);
+      expect(component.activeDeckIndex).toBe(0);
+    });
+  });
+
+  describe('horizontal + rightToLeft scroll (React parity)', () => {
+    let box: HTMLElement;
+    beforeEach(() => {
+      // The integrator's box around the map; jsdom has no layout, so fake a
+      // scrollable width.
+      box = document.createElement('div');
+      Object.defineProperty(box, 'scrollWidth', { value: 2000 });
+      box.appendChild(fixture.nativeElement);
+      document.body.appendChild(box);
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
+    });
+    afterEach(() => box.remove());
+
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      for (let i = 0; i < 3; i++) await new Promise(r => setTimeout(r, 0));
+    };
+
+    it('scrolls the box around the map to the right end after load and after a deck switch', async () => {
+      component.config = makeConfig({ horizontal: true, rightToLeft: true });
+      await settle();
+      expect(box.scrollLeft).toBe(2000);
+
+      box.scrollLeft = 0;
+      component.onDeckSelect(1);
+      await settle();
+      expect(box.scrollLeft).toBe(2000);
+    });
+
+    for (const config of [
+      { horizontal: true, rightToLeft: false },
+      { horizontal: false, rightToLeft: true },
+    ]) {
+      it(`does not scroll with ${JSON.stringify(config)}`, async () => {
+        component.config = makeConfig(config);
+        await settle();
+        expect(box.scrollLeft).toBe(0);
+      });
+    }
   });
 
   // ─── Tooltip state ────────────────────────────────────────────────────

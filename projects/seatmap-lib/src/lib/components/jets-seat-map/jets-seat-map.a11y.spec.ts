@@ -256,8 +256,7 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     expect(results.violations).toEqual([]);
   });
 
-  it('renders a 3-deck selector (role=tablist) with no axe violations', async () => {
-    // 3 decks unlocks the tablist branch (N>=3) of the deck selector.
+  it('renders a 3-deck selector (one toggle, like the React lib) with no axe violations', async () => {
     const seatsFor = (deckN: number): ISeatData[] => [
       makeSeat({ id: `s-${deckN}-1a`, number: `${deckN}A`, letter: 'A' }),
       makeAisle(`aisle-${deckN}`),
@@ -270,13 +269,12 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     ];
     await setup(decks);
 
-    // Sanity: the tablist branch is in the DOM.
-    expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeTruthy();
+    // One toggle, no tabs.
+    expect(fixture.nativeElement.querySelectorAll('.jets-deck-selector')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeNull();
 
-    // The map is no longer a tab panel (same as the React lib), so the tabs'
-    // aria-controls has no target; only that finding is expected here.
     const results = await runAxe(fixture.nativeElement);
-    expect(results.violations.filter(v => v.id !== 'aria-valid-attr-value')).toEqual([]);
+    expect(results.violations).toEqual([]);
   });
 
   describe('2-deck selector', () => {
