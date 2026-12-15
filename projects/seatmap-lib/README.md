@@ -608,12 +608,13 @@ Example:
 ### <a name="seatmapinited"></a> seatMapInited
 
 This event fires when the seatmap (DOM tree, content) is initialized. It provides initial layout data and the loaded
-seats:
+seats. It fires again after every `config.width` change: the map is redrawn without a new API request. If you use it as a
+one-time "map is ready" signal, ignore the repeats.
 
 ```typescript
 interface IInitialLayoutData {
-  heightInPx: number;           // native (unscaled) height of the active deck; multiply by `scaleFactor` for actual pixels
-  widthInPx: number;            // native (unscaled) plane width; multiply by `scaleFactor` for actual pixels
+  heightInPx: number;           // native (unscaled) height of the whole plane: all decks, nose and tail, spacing
+  widthInPx: number;            // native (unscaled) outer width of the plane. `horizontal: true` swaps height and width
   scaleFactor: number;          // scale applied to fit into provided boundaries
   decksCount: number;
   currentDeckIndex: number;
@@ -641,8 +642,12 @@ interface IPlaneData {
 }
 ```
 
-The `heightInPx`/`widthInPx` invariant matches React's contract: `rendered_pixels = heightInPx × scaleFactor`
-(and likewise for width). When `scaleFactor === 1`, the values are the actual rendered pixel sizes.
+`heightInPx` / `widthInPx` are the same as in the React lib: computed from the plane data in native units, not measured on
+the page. Multiplied by `scaleFactor` they give only an approximate size on screen:
+
+- `seatMapInited` always counts all decks, also when one deck is on screen. To size a container for the deck on screen, use
+  [layoutUpdated](#layoutupdated).
+- For the exact pixels, measure the map element itself (`getBoundingClientRect()`, `ResizeObserver`).
 
 `IMediaData` shape:
 
@@ -673,13 +678,13 @@ interface IMediaPanoItem {
 
 ### <a name="layoutupdated"></a> layoutUpdated
 
-Fired after `seatMapInited` and on every deck switch when `builtInDeckSelector` is `true` and more than one deck is
-available.
+Fired after `seatMapInited` (also after a `config.width` change) and on every deck switch when `builtInDeckSelector` is
+`true` and more than one deck is available.
 
 ```typescript
 interface ILayoutData {
-  heightInPx: number;           // reflects the size of the plane with the current deck visible, not the total
-  widthInPx: number;
+  heightInPx: number;           // the plane as shown: the deck on screen (or all decks with `singleDeckMode: false`), nose and tail, spacing
+  widthInPx: number;            // outer width of the plane. `horizontal: true` swaps height and width
   scaleFactor: number;
   decksCount: number;
   currentDeckIndex: number;

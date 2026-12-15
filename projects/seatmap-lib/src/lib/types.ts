@@ -549,16 +549,19 @@ export interface IAvailableSeatsData {
 }
 
 /**
- * Payload of `seatMapInited` event — initial layout data emitted once the
- * seatmap is rendered for the first time. Matches React's onSeatMapInited.
+ * Payload of `seatMapInited` event — layout data emitted when the seatmap is
+ * rendered and again after a `config.width` change. Matches React's onSeatMapInited.
  *
  * When the seatmap fails to load, `seatMapInited` still fires (React parity):
  * `error` carries the message and the layout fields are `undefined`.
  */
 export interface IInitialLayoutData {
-  /** Native (unscaled) height of the active deck. Multiply by `scaleFactor` for actual rendered pixels. `undefined` on error. */
+  /**
+   * Native (unscaled) height of the whole plane: all decks, nose and tail, spacing. For the deck on screen use
+   * `layoutUpdated`. `horizontal: true` swaps height and width. `undefined` on error.
+   */
   heightInPx?: number;
-  /** Native (unscaled) plane width. Multiply by `scaleFactor` for actual rendered pixels. `undefined` on error. */
+  /** Native (unscaled) outer width of the plane. `horizontal: true` swaps height and width. `undefined` on error. */
   widthInPx?: number;
   scaleFactor?: number;
   decksCount?: number;
@@ -584,7 +587,12 @@ export interface IInitialLayoutData {
 
 /** Payload of `layoutUpdated` event — emitted whenever the layout is recomputed. */
 export interface ILayoutData {
+  /**
+   * Native (unscaled) height of the plane as shown: the deck on screen (all decks with `singleDeckMode: false`), nose
+   * and tail, spacing. `horizontal: true` swaps height and width.
+   */
   heightInPx: number;
+  /** Native (unscaled) outer width of the plane. `horizontal: true` swaps height and width. */
   widthInPx: number;
   scaleFactor: number;
   decksCount: number;

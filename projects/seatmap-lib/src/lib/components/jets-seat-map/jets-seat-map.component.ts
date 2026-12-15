@@ -17,6 +17,7 @@ import {
 import { CommonModule, NgComponentOutlet } from '@angular/common';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import {
+  IApiSeatmapResponse,
   IConfig,
   IDeckData,
   IExistingSeatsLabelsInfo,
@@ -49,6 +50,7 @@ import {
 } from '../../constants';
 import { getWcagFlags, TResolvedWcagFlags } from '../../utils/wcag-flags';
 import { getNativeRowHeight } from '../../utils/cabin-utils';
+import { calculateMapSize } from '../../utils/map-size';
 import { getEnvironmentInfo } from '../../services/environment.service';
 import { JetsSeatMapService, clearPassengerSeatsOnUnavailable } from '../../services/jets-seat-map.service';
 import { SeatGridNavigationService, ICellPos } from '../../services/seat-grid-navigation.service';
@@ -793,6 +795,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         this._loadSeatMap();
         return;
       }
+      this._redrawOnWidthChange();
+
       // Re-emit legend when colorTheme changes (colors affect legend swatches)
       if (this.isSeatMapInited) this.legendReady.emit(this.legendItems);
 
@@ -812,6 +816,34 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     if (changes['seatJumpTo'] && this.isSeatMapInited && this.seatJumpTo) {
       this._jumpToSeat(this.seatJumpTo.seatLabel);
     }
+  }
+
+  /**
+   * React parity (SeatMap.js, effect on `configuration.width`): a new width
+   * prepares the map again from the saved API answer, without a request, and
+   * sends `seatMapInited` + `layoutUpdated` again. During a load nothing is
+   * done here: `_loadSeatMap` uses the latest width.
+   */
+  private _redrawOnWidthChange(): void {
+    if (!this.isSeatMapInited || this.isLoading || this.error || !this._apiResponse) return;
+    if (this.resolvedConfig.width === this._preparedWidth) return;
+
+    this.content = this._prepareContent(this._apiResponse);
+    this._setPassengers(this.passengersList);
+    if (this.activeTooltip) {
+      this.activeTooltip = null;
+      this.activeTooltipChanged.emit(null);
+    }
+    if (this.wcagFlags.keyboardNavigation) setTimeout(() => this._applyRovingTabindex(), 0);
+    this.cdr.markForCheck();
+    this._emitSeatMapInited();
+  }
+
+  private _prepareContent(apiResponse: IApiSeatmapResponse): IDeckData[] {
+    const config = this.resolvedConfig;
+    this._preparedWidth = config.width;
+    return this.seatmapService.prepareSeatMapData(apiResponse, this.flight, this.availability, undefined, config)
+      .content;
   }
 
   private _jumpToSeat(seatLabel: string): void {
@@ -1072,6 +1104,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   // value at start and re-checks it after the async fetch. If a newer load
   // has been kicked off in the meantime, the older result is discarded.
   private _loadId = 0;
+  /** API answer of the map on screen: source for the sizes in events and for a redraw. */
+  private _apiResponse: IApiSeatmapResponse | null = null;
+  /** `config.width` the current `content` was prepared for. */
+  private _preparedWidth: number | null = null;
+  /** The part of the `seatMapInited` payload that stays the same until the next load. */
+  private _initedData: Pick<IInitialLayoutData, 'availabilityData' | 'allCabins' | 'plane'> = {};
+  private _initedTimer: ReturnType<typeof setTimeout> | undefined;
 
   private async _loadSeatMap(): Promise<void> {
     if (!this.flight?.id) return;
@@ -1095,6 +1134,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       const passengersList = this.seatmapService.addAbbrToPassengers(this.passengers);
       this.passengersList = passengersList;
 
+      this._preparedWidth = this.resolvedConfig.width;
       const result = await this.seatmapService.getSeatMapData(
         this.flight,
         this.availability,
@@ -1116,6 +1156,11 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       // gated on `isSeatMapInited` and got skipped during the in-flight
       // window. Both handlers are idempotent.
       let content = result.content;
+      this._apiResponse = result.apiResponse ?? null;
+      // The width changed during the load.
+      if (this._apiResponse && this.resolvedConfig.width !== this._preparedWidth) {
+        content = this._prepareContent(this._apiResponse);
+      }
       if (this.availability) {
         content = this.seatmapService.setAvailabilityHandler(content, this.availability, this.resolvedConfig);
       }
@@ -1135,29 +1180,17 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       this._prevLang = this.resolvedConfig.lang;
       this._prevUnits = this.resolvedConfig.units ?? null;
 
-      // Emit initial layout data after the next tick so DOM size is measurable.
-      setTimeout(() => {
-        if (this._flightId !== flightId) return;
-        this._updateHorizontalDims();
-        const layout = this._buildLayoutData();
-        const payload: IInitialLayoutData = {
-          ...layout,
-          media: this.media,
-          // `availabilityData` is the read-only `{availableSeats: […]}` block
-          // surfaced by the Quicket API itself (see
-          // `JetsSeatMapApiService._postSeatmap`). Do not confuse with the
-          // integrator-supplied `availability` Input — that one drives per-
-          // seat status/colour overrides and lives in a different shape.
-          availabilityData: result.availabilityData,
-          allCabins: result.availableCabins,
-          plane: result.plane,
-        };
-        // React parity: omit the `error` key entirely when there is no error.
-        if (this.error) payload.error = this.error;
-        this.seatMapInited.emit(payload);
-        this.layoutUpdated.emit(layout);
-        setTimeout(() => this._scrollRTL(), 0);
-      }, 0);
+      this._initedData = {
+        // `availabilityData` is the read-only `{availableSeats: […]}` block
+        // surfaced by the Quicket API itself (see
+        // `JetsSeatMapApiService._postSeatmap`). Do not confuse with the
+        // integrator-supplied `availability` Input — that one drives per-
+        // seat status/colour overrides and lives in a different shape.
+        availabilityData: result.availabilityData,
+        allCabins: result.availableCabins,
+        plane: result.plane,
+      };
+      this._emitSeatMapInited();
 
       // Seed the roving-tabindex anchor on the first interactive seat of the
       // active deck (commit 7). The applier defers a tick so it runs after
@@ -1178,6 +1211,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       // The API service builds `postData: <status> - <message>` / `getData: ...` for HTTP errors.
       const msg = err?.message ?? String(err);
       this.error = msg;
+      this._apiResponse = null;
       this.isLoading = false;
       this.isSeatMapInited = true;
       this.loadError.emit(msg);
@@ -1198,26 +1232,64 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     }
   }
 
-  private _buildLayoutData(): ILayoutData {
+  /**
+   * Emits `seatMapInited` + `layoutUpdated` after the next tick, so the DOM
+   * shows the new content. Several changes in one tick give one pair.
+   */
+  private _emitSeatMapInited(): void {
+    const flightId = this._flightId;
+    clearTimeout(this._initedTimer);
+    this._initedTimer = setTimeout(() => {
+      if (this._flightId !== flightId || !this.isSeatMapInited) return;
+      this._updateHorizontalDims();
+      const payload: IInitialLayoutData = {
+        ...this._buildLayoutData(true),
+        media: this.media,
+        ...this._initedData,
+      };
+      // React parity: omit the `error` key entirely when there is no error.
+      if (this.error) payload.error = this.error;
+      this.seatMapInited.emit(payload);
+      this.layoutUpdated.emit(this._buildLayoutData());
+      setTimeout(() => this._scrollRTL(), 0);
+    }, 0);
+  }
+
+  /**
+   * React parity (SeatMap.js): the size of the plane in native (unscaled)
+   * units, swapped in the horizontal layout. `wholePlane` counts all decks
+   * (`seatMapInited`); otherwise only the decks on screen (`layoutUpdated`).
+   */
+  private _buildLayoutData(wholePlane = false): ILayoutData {
+    const scaleFactor = this.content[this.activeDeckIndex]?.scale ?? 1;
+    const data = { scaleFactor, decksCount: this.content.length, currentDeckIndex: this.activeDeckIndex };
+
+    const size = calculateMapSize(
+      this._apiResponse?.decks ?? this._apiResponse?.seatDetails?.decks ?? [],
+      this.content.map(deck => deck.nativeDeckWidth ?? 0),
+      this.resolvedConfig
+    );
+    if (!size) return { ...this._measureLayout(scaleFactor), ...data };
+
+    const height = this._isSingleDeckMode && !wholePlane ? size.deckHeights[this.activeDeckIndex] : size.totalHeight;
+    return this.resolvedConfig.horizontal
+      ? { heightInPx: size.innerWidth, widthInPx: height, ...data }
+      : { heightInPx: height, widthInPx: size.innerWidth, ...data };
+  }
+
+  /** Fallback for API data without offsets: the active deck measured on screen. */
+  private _measureLayout(scaleFactor: number): Pick<ILayoutData, 'heightInPx' | 'widthInPx'> {
     const container = this.mapContainer?.nativeElement;
-    // heightInPx must reflect the active deck only, not the stacked total (README contract).
     const activeDeckEl = container?.querySelector(
       `.deck-wrapper[data-deck-index="${this.activeDeckIndex}"]`
     ) as HTMLElement | null;
     const deckRect = activeDeckEl?.getBoundingClientRect();
     const containerRect = container?.getBoundingClientRect();
-    const scaleFactor = this.content[this.activeDeckIndex]?.scale ?? 1;
     const renderedHeight = deckRect?.height ?? containerRect?.height ?? 0;
     const renderedWidth = containerRect?.width ?? this.resolvedConfig.width;
-    // Public contract: heightInPx/widthInPx are NATIVE (unscaled).
-    // Invariant: native × scaleFactor === actual rendered pixels.
-    // Matches React's data-helper.js (`params.scale = config.width / nativeWidth`).
     return {
       heightInPx: scaleFactor > 0 ? renderedHeight / scaleFactor : renderedHeight,
       widthInPx: scaleFactor > 0 ? renderedWidth / scaleFactor : renderedWidth,
-      scaleFactor,
-      decksCount: this.content.length,
-      currentDeckIndex: this.activeDeckIndex,
     };
   }
 
