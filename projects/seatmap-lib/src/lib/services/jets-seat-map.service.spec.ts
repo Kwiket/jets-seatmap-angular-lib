@@ -826,6 +826,19 @@ describe('JetsSeatMapService', () => {
       return new JetsSeatMapService(apiService, new JetsSeatMapPreparerService());
     }
 
+    it('sends all host flight fields, with lang and units from the config', async () => {
+      const getSeatmapData = vi.fn().mockResolvedValue({});
+      const apiService = { getSeatmapData } as unknown as JetsSeatMapApiService;
+      const hostFlight = { ...flight, exitRowsLeft: [10, 20], exitRowsRight: [12], extra: 'x', lang: 'FR' };
+      await new JetsSeatMapService(apiService, new JetsSeatMapPreparerService()).getSeatMapData(
+        hostFlight,
+        undefined,
+        undefined,
+        { ...config, units: 'metric' }
+      );
+      expect(getSeatmapData.mock.calls[0][0]).toEqual({ ...hostFlight, lang: 'EN', units: 'metric' });
+    });
+
     it('returns the plane data from the API as is', async () => {
       const plane = { id: 'p1', brand: 'Boeing', model: '788', noseType: 'B787' };
       const result = await serviceWithApiResponse({ plane }).getSeatMapData(flight, undefined, undefined, config);

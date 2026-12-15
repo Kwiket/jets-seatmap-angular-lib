@@ -46,6 +46,10 @@ export interface IFlight {
   planeCode?: number | string;
   startRow?: string;
   endRow?: string;
+  /** Exit row numbers on the left side; the API looks for a seat map with such exit rows. */
+  exitRowsLeft?: number[];
+  /** Exit row numbers on the right side; the API looks for a seat map with such exit rows. */
+  exitRowsRight?: number[];
 }
 
 // ─── Color theme ──────────────────────────────────────────────────────────────
@@ -635,6 +639,10 @@ export interface IApiFlightRequest {
   planeCode?: number | string;
   startRow?: string;
   endRow?: string;
+  /** Exit row numbers on the left side; the API looks for a seat map with such exit rows. */
+  exitRowsLeft?: number[];
+  /** Exit row numbers on the right side; the API looks for a seat map with such exit rows. */
+  exitRowsRight?: number[];
   lang?: TLang;
   units?: TUnits;
 }
