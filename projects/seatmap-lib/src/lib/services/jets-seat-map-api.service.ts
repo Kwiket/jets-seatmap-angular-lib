@@ -47,6 +47,8 @@ const API_SUPPORTED_LANGUAGES = [
   'FR-CA',
 ];
 
+const CABIN_CLASSES = ['F', 'B', 'P', 'E'];
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapApiService {
   constructor(
@@ -140,12 +142,24 @@ export class JetsSeatMapApiService {
       response = withDecks.find(r => (r as { id?: string }).id === flightId) ?? withDecks[0] ?? rawResponse[0];
 
       const cabinsByClass: Record<string, any> = {};
+      const amenitiesByClass: NonNullable<IApiSeatmapResponse['amenitiesByClass']> = {};
+
+      // React parity (api.js): a request for one class has the data of that class in the flight item itself.
+      const { cabinClass } = body['flight'] as IApiFlightRequest;
+      if (response && cabinClass && CABIN_CLASSES.includes(cabinClass)) {
+        const { entertainment, power, wifi } = response;
+        amenitiesByClass[cabinClass] = { entertainment, power, wifi };
+      }
+
       for (const item of rawResponse) {
         if (item === response) continue;
         const id = (item as any).id as string | undefined;
         if (!id) continue;
         const classCode = id.split(':').pop()?.toUpperCase();
         if (!classCode || classCode === id.toUpperCase()) continue;
+
+        const { entertainment, power, wifi } = item;
+        amenitiesByClass[classCode] = { entertainment, power, wifi };
 
         // Merge flight-level amenities: prefer the first per-class entry where `exists` is
         // truthy, since some classes carry placeholder `{exists: null}` (e.g. First class
@@ -166,6 +180,8 @@ export class JetsSeatMapApiService {
       if (Object.keys(cabinsByClass).length > 0) {
         response.cabinsByClass = cabinsByClass;
       }
+
+      if (response) response.amenitiesByClass = amenitiesByClass;
 
       // Extract media from any element in the array
       for (const item of rawResponse) {

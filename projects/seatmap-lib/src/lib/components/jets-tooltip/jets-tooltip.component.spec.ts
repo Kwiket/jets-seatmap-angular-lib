@@ -294,6 +294,29 @@ describe('JetsTooltipComponent', () => {
       expect(rendered.textContent.trim()).toBe('Wi-Fi');
     });
 
+    it('should show the title of a text feature without an icon in the place of the icon', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          features: [
+            { key: 'extraLegroom', icon: '', title: 'Extra legroom', value: '2 m' },
+            { key: 'wifi', icon: '<svg></svg>', title: 'Wi-Fi', value: 'Wi-Fi enabled' },
+            { key: 'noIconFlag', icon: '', title: 'Flag', value: true },
+          ],
+          additionalProps: [{ uniqId: 'ap-1', icon: '', title: '', value: 'Custom row' }],
+        }),
+      });
+      fixture.detectChanges();
+
+      const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.jets-tooltip--amenity'));
+      const textOf = (row: HTMLElement) => Array.from(row.children).map(c => c.textContent?.trim());
+      expect(rows.map(textOf)).toEqual([
+        ['Extra legroom', '2 m'],
+        ['', 'Wi-Fi enabled'],
+        ['', 'Flag'],
+        ['', 'Custom row'],
+      ]);
+    });
+
     // ─── additionalProps merge (React parity) ─────────────────────────────
 
     it('should append additionalProps after API features in the amenities list', () => {

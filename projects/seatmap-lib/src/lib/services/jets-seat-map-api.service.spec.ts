@@ -245,6 +245,41 @@ describe('JetsSeatMapApiService', () => {
     expect(response.wifi).toMatchObject({ exists: true });
   });
 
+  describe('amenities per cabin class', () => {
+    const power = { exists: true, summary: 'Power available: USB' };
+    const wifi = { exists: true, summary: 'Wi-Fi enabled' };
+
+    async function amenitiesOf(cabinClass: 'A' | 'E', body: unknown) {
+      const pending = service.getSeatmapData(makeFlightRequest({ cabinClass }), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).flush(body as object);
+      return (await pending).amenitiesByClass;
+    }
+
+    it('keeps the data of every class apart', async () => {
+      const result = await amenitiesOf('A', [
+        { id: 'flt-1', decks: [{ rows: [] }] },
+        { id: 'flt-1:F', error: 'no data' },
+        { id: 'flt-1:B', wifi },
+        { id: 'flt-1:E', power },
+      ]);
+      expect(result?.['F']).toEqual({});
+      expect(result?.['B']).toEqual({ wifi });
+      expect(result?.['E']).toEqual({ power });
+    });
+
+    it('gives the data of the flight item to the requested class', async () => {
+      const flightItem = { id: 'flt-1', power, wifi, decks: [{ rows: [] }] };
+      expect(await amenitiesOf('E', [flightItem])).toEqual({ E: { power, wifi } });
+      expect(await amenitiesOf('A', [flightItem])).toEqual({});
+    });
+
+    it('is not set when the answer is one object', async () => {
+      expect(await amenitiesOf('A', { power, decks: [{ rows: [] }] })).toBeUndefined();
+    });
+  });
+
   it('should extract availabilityData from the `id: "availabilityData"` array element (React parity)', async () => {
     const pending = service.getSeatmapData(makeFlightRequest(), makeConfig());
     await Promise.resolve();

@@ -107,6 +107,12 @@ const SEAT_FEATURES_ORDER = [
   ...SEAT_FEATURES_CONS,
 ];
 
+/** Cabin amenities of the answer: per class code, or the same list for every seat when there are no classes. */
+interface ICabinAmenities {
+  flight: ISeatFeature[];
+  byClass?: Record<string, ISeatFeature[]>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapPreparerService {
   prepareContent(apiResponse: IApiSeatmapResponse, config: IConfig): IDeckData[] {
@@ -119,8 +125,8 @@ export class JetsSeatMapPreparerService {
     const cabinsByClass = apiResponse.cabinsByClass ?? {};
     const noseType = apiResponse.plane?.noseType;
 
-    // Collect flight-level amenities (entertainment, wifi, power)
-    const flightAmenities = this._buildFlightAmenities(apiResponse, config.lang);
+    // Cabin amenities (entertainment, wifi, power): per class, or flight-level when the answer has no classes
+    const cabinAmenities = this._buildCabinAmenities(apiResponse, config.lang);
 
     // Two-pass approach (matches React): compute nativeDeckWidth for ALL decks first,
     // then use the WIDEST deck to derive a single global scale for all decks.
@@ -137,7 +143,7 @@ export class JetsSeatMapPreparerService {
     const isNewFormat = this._isNewApiFormat(decks);
     if (isNewFormat) {
       return decks.map((deck, i) =>
-        this._prepareDeckNew(deck, i, config, noseType, flightAmenities, globalNativeDeckWidth, sideSpace)
+        this._prepareDeckNew(deck, i, config, noseType, cabinAmenities, globalNativeDeckWidth, sideSpace)
       );
     } else {
       const biggestRowSize = this._getBiggestRowSizeLegacy(decks);
@@ -149,7 +155,7 @@ export class JetsSeatMapPreparerService {
           config,
           biggestRowSize,
           noseType,
-          flightAmenities,
+          cabinAmenities,
           globalNativeDeckWidth,
           sideSpace,
           cabinsByClass
@@ -179,7 +185,7 @@ export class JetsSeatMapPreparerService {
     deckIndex: number,
     config: IConfig,
     noseType?: string,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     globalNativeDeckWidth?: number,
     sideSpace = 0
   ): IDeckData {
@@ -222,7 +228,7 @@ export class JetsSeatMapPreparerService {
         cabinTitle,
         config.lang,
         config.colorTheme,
-        flightAmenities,
+        cabinAmenities,
         config.units
       );
       if (classChanged) rendered.cabinClassCode = cabinClass.toUpperCase();
@@ -270,7 +276,7 @@ export class JetsSeatMapPreparerService {
     cabinTitle?: string,
     lang = 'EN',
     colorTheme?: import('../types').IColorTheme,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     units?: string
   ): IRowData {
     const seats = row.seats ?? [];
@@ -340,15 +346,10 @@ export class JetsSeatMapPreparerService {
       const rawSeatType = typeof s.type === 'number' ? s.type : s.seatType;
       const seatIconType = rawSeatType || rowSeatType || DEFAULT_SEAT_TYPE;
       const { features: seatFeatures, measurements } = this._prepareSeatFeaturesNew(s, lang, units);
-      // Merge flight-level amenities with per-seat amenities, dedup by feature key
-      // (icon is now an SVG string — comparing icons no longer makes sense).
-      // Measurements stay in their own array, mirroring React's shape.
-      const flightKeys = new Set(flightAmenities.map(a => a.key).filter(Boolean));
-      const seatAmenities = seatFeatures.filter(f => !f.key || !flightKeys.has(f.key));
-      const features = [...flightAmenities, ...seatAmenities];
       // React parity (data-preparer.js:371): score-range colour wins over the
       // API's `seat.color`. Resolution order: score range > class palette > API colour.
       const classCode = (row.classCode ?? row.cabinClass ?? s.classType ?? 'E').toUpperCase();
+      const features = this._mergeCabinAmenities(cabinAmenities, classCode, seatFeatures, s.features);
       const seatColor =
         JetsSeatMapPreparerService._calculateSeatColorByScore(s.score, colorTheme?.customSeatColorRanges) ??
         JetsSeatMapPreparerService._calculateSeatColorByClass(classCode, colorTheme?.customSeatColorClasses) ??
@@ -518,7 +519,7 @@ export class JetsSeatMapPreparerService {
       } else if (key === 'usbPort' && hasUsb) {
         if (hasPower) continue;
         const title = locale['usbPlug'] ?? key;
-        groups.general.push({ key, icon: SEAT_FEATURES_ICONS['usb'] ?? plusIcon, title, uniqId, value: true });
+        groups.general.push({ key, icon: plusIcon, title, uniqId, value: true });
       } else if (value === '-' || (value === true && SEAT_FEATURES_CONS.includes(key))) {
         groups.cons.push({ key, icon: SEAT_FEATURES_ICONS['-'] ?? '', title: null, uniqId, value: text });
       } else if (value === '+' || (value === true && !ownIcon)) {
@@ -681,7 +682,7 @@ export class JetsSeatMapPreparerService {
     config: IConfig,
     _biggestRowSize: number,
     noseType?: string,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     globalNativeDeckWidth?: number,
     sideSpace = 0,
     cabinsByClass: Record<string, IApiCabin> = {}
@@ -726,7 +727,7 @@ export class JetsSeatMapPreparerService {
         scale,
         rowAreaWidth,
         cabinTitle,
-        flightAmenities
+        cabinAmenities
       );
       if (classChanged) rendered.cabinClassCode = cabinClass.toUpperCase();
       // Always propagate cabinClassCode for cabin filtering
@@ -766,7 +767,7 @@ export class JetsSeatMapPreparerService {
     scale: number,
     containerWidth: number,
     cabinTitle?: string,
-    flightAmenities: ISeatFeature[] = []
+    cabinAmenities: ICabinAmenities = { flight: [] }
   ): IRowData {
     const scheme = row.seatScheme ?? '';
     const legacySeats: IApiSeatLegacy[] = row.apiSeats ?? [];
@@ -839,11 +840,6 @@ export class JetsSeatMapPreparerService {
         newSeat,
         config.units
       );
-      // Merge flight-level amenities with per-seat amenities, dedup by feature key.
-      // Measurements stay in their own array (React-aligned shape).
-      const flightKeys = new Set(flightAmenities.map(a => a.key).filter(Boolean));
-      const seatAmenities = seatFeatures.filter(f => !f.key || !flightKeys.has(f.key));
-      const features = [...flightAmenities, ...seatAmenities];
       // Legacy API seats may have extra fields (color, score, available) beyond IApiSeatLegacy
       const legacyAny = legacy as any;
       const seatScore = newSeat?.score ?? legacyAny?.score;
@@ -851,6 +847,7 @@ export class JetsSeatMapPreparerService {
       const seatAvailable = newSeat?.available ?? legacyAny?.available;
       // React parity — resolution order: score range > class palette > API colour.
       const classCode = (row.classCode ?? row.cabinClass ?? newSeat?.classType ?? 'E').toUpperCase();
+      const features = this._mergeCabinAmenities(cabinAmenities, classCode, seatFeatures, newSeat?.features);
       const seatColor =
         JetsSeatMapPreparerService._calculateSeatColorByScore(seatScore, config.colorTheme?.customSeatColorRanges) ??
         JetsSeatMapPreparerService._calculateSeatColorByClass(classCode, config.colorTheme?.customSeatColorClasses) ??
@@ -961,7 +958,44 @@ export class JetsSeatMapPreparerService {
     return { features, measurements };
   }
 
-  // ─── Flight-level amenities ─────────────────────────────────────────────────
+  // ─── Cabin amenities ────────────────────────────────────────────────────────
+
+  private _buildCabinAmenities(apiResponse: IApiSeatmapResponse, lang = 'EN'): ICabinAmenities {
+    const { amenitiesByClass } = apiResponse;
+    if (!amenitiesByClass) return { flight: this._buildFlightAmenities(apiResponse, lang) };
+
+    const locale = LOCALES_MAP[lang] ?? LOCALES_MAP['EN'];
+    const byClass: Record<string, ISeatFeature[]> = {};
+    for (const [classCode, { entertainment, power, wifi }] of Object.entries(amenitiesByClass)) {
+      // React parity (data-preparer.js `_mergeCabinFeatures`): only amenities that exist and have a text.
+      byClass[classCode] = Object.entries({ audioVideo: entertainment, power, wifi })
+        .filter(([, amenity]) => amenity?.exists && amenity.summary)
+        .map(([key, amenity]) => ({
+          key,
+          icon: SEAT_FEATURES_ICONS[key],
+          title: locale[key] ?? key,
+          uniqId: genFeatureId(),
+          value: amenity!.summary!,
+        }));
+    }
+    return { flight: [], byClass };
+  }
+
+  /** Cabin amenities first, then the features of the seat. One entry per feature key. */
+  private _mergeCabinAmenities(
+    { flight, byClass }: ICabinAmenities,
+    classCode: string,
+    seatFeatures: ISeatFeature[],
+    apiFeatures: IApiSeat['features']
+  ): ISeatFeature[] {
+    if (byClass) {
+      // React parity: a key the seat has itself wins, also when its value is empty.
+      const cabin = (byClass[classCode] ?? []).filter(a => !(a.key! in (apiFeatures ?? {})));
+      return [...cabin, ...seatFeatures];
+    }
+    const flightKeys = new Set(flight.map(a => a.key).filter(Boolean));
+    return [...flight, ...seatFeatures.filter(f => !f.key || !flightKeys.has(f.key))];
+  }
 
   /**
    * Build amenities from flight-level response fields (entertainment, wifi, power).
@@ -1008,7 +1042,7 @@ export class JetsSeatMapPreparerService {
       } else if (pw.usbPort) {
         amenities.push({
           key: 'usbPort',
-          icon: SEAT_FEATURES_ICONS['usb'] ?? powerIcon,
+          icon: powerIcon,
           title: locale['usbPlug'] ?? 'USB plug',
           uniqId: genFeatureId(),
           value: pw.summary ?? true,
