@@ -40,6 +40,24 @@ describe('JetsBulkComponent', () => {
     expect(component.topAdjust).toBe(12);
   });
 
+  it('should draw bulk #29 at the default bulk scale with the theme colors', () => {
+    component.bulks = [{ id: '29', type: 1, width: 400, height: 438, topOffset: 0, align: 'center' }];
+    component.colorTheme = {
+      bulkBaseColor: '#111111',
+      bulkCutColor: '#eeeeee',
+      bulkIconColor: '#333333',
+      bulkFloorIconColor: '#444444',
+    };
+    component.ngOnChanges();
+    fixture.detectChanges();
+
+    const bulk = fixture.nativeElement.querySelector('.jets-bulk') as HTMLElement;
+    const fills = Array.from(bulk.querySelectorAll('svg path')).map(path => path.getAttribute('fill'));
+    expect(fills).toEqual(['#111111', '#eeeeee', '#333333', '#333333']);
+    expect(bulk.style.width).toBe('280px');
+    expect(bulk.style.height).toBe('306px');
+  });
+
   // ─── flatBulks — pseudo-3D vs single-color rendering ──────────────────
   //
   // Default (flatBulks=false): the bulk SVG keeps two distinct fills —

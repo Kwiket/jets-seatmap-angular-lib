@@ -58,6 +58,7 @@ const BULK_BASE_RATIO: Record<string, number> = {
   '23': 157 / 357,
   '24': 137 / 437,
   '25': 162 / 512,
+  '29': 124 / 379,
 };
 
 @Component({
