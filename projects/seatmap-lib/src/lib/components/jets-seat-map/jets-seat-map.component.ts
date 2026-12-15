@@ -252,7 +252,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return {
       ...this.config,
       width: this.config?.width ?? DEFAULT_SEAT_MAP_WIDTH,
-      lang: this.config?.lang ?? (DEFAULT_LANG as any),
+      // Upper-cased like React. A language without built-in texts is kept: the API may know it.
+      lang: (this.config?.lang?.toUpperCase() || DEFAULT_LANG) as any,
       units: this.config?.units ?? (DEFAULT_UNITS as any),
       builtInTooltip: this.config?.builtInTooltip ?? true,
       builtInDeckSelector: this.config?.builtInDeckSelector ?? true,
@@ -289,8 +290,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return this.resolvedConfig.horizontal ? 'top left' : '';
   }
 
+  /** Language of the built-in texts. */
   get lang(): string {
-    return this.resolvedConfig.lang || DEFAULT_LANG;
+    const lang = this.resolvedConfig.lang;
+    return LOCALES_MAP[lang] ? lang : DEFAULT_LANG;
   }
 
   get showDeckNumbers(): boolean {
@@ -776,7 +779,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // `_loadSeatMap` itself is guarded by a load-id so the second call cleanly
     // supersedes the first.
     if (changes['config'] && !changes['config'].firstChange) {
-      const newLang = this.config?.lang;
+      const newLang = this.config?.lang?.toUpperCase();
       const newUnits = this.config?.units;
       const prevConfig = changes['config'].previousValue as IConfig | undefined;
       const customCabinTitlesChanged =

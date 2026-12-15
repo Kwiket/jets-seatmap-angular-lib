@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
 import { IApiSeatmapResponse, IConfig } from '../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
+import {
+  DEFAULT_SUPPORTED_FEATURES,
+  ENTITY_STATUS_MAP,
+  ENTITY_TYPE_MAP,
+  LOCALES_MAP,
+  SEAT_FEATURES_ICONS,
+} from '../constants';
 
 const baseConfig: IConfig = {
   width: 350,
@@ -338,6 +344,78 @@ describe('JetsSeatMapPreparerService', () => {
       const power = features.find(f => f.key === 'power');
       expect(power?.title).toBe('USB and power plug');
       expect(power?.value).toBe(true);
+    });
+
+    // Both API formats: rows with `seatScheme` (all real answers) and rows without it.
+    describe.each([
+      ['with seatScheme', { seatScheme: 'S', number: 1, seatType: 1, classCode: 'E' }],
+      ['without seatScheme', {}],
+    ])('seat features, rows %s', (_name, row) => {
+      function featuresOf(features: Record<string, unknown>, lang = 'EN') {
+        const seat = { letter: 'A', seatNumber: '1A', seatType: 1, features };
+        const response = { decks: [{ rows: [{ ...row, seats: [seat] }] }] } as unknown as IApiSeatmapResponse;
+        const config = { ...baseConfig, lang } as IConfig;
+        const prepared = service.prepareContent(response, config)[0].rows[0].seats.find(s => s.number === '1A');
+        return prepared?.features ?? [];
+      }
+      const keysOf = (features: Record<string, unknown>) => featuresOf(features).map(f => f.key);
+
+      it.each(DEFAULT_SUPPORTED_FEATURES)('shows %s by the sign from the API', key => {
+        const text = LOCALES_MAP['EN'][key];
+        expect(featuresOf({ [key]: '+' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS['+'], title: text, value: true, uniqId: expect.anything() },
+        ]);
+        expect(featuresOf({ [key]: '-' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS['-'], title: null, value: text, uniqId: expect.anything() },
+        ]);
+        expect(featuresOf({ [key]: '2 m' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS[key] ?? '', title: text, value: '2 m', uniqId: expect.anything() },
+        ]);
+      });
+
+      it('shows a key without a text by its name', () => {
+        expect(featuresOf({ brandNew: '+' })[0]).toMatchObject({ key: 'brandNew', title: 'brandNew', value: true });
+      });
+
+      it('skips empty values and measurements', () => {
+        expect(
+          keysOf({ minibar: '', noWindow: null, narrower: false, pitch: '80 cm', width: '45 cm', recline: '7 cm' })
+        ).toEqual([]);
+      });
+
+      it('keeps the side of a bare true', () => {
+        expect(featuresOf({ nearGalley: true })[0]).toMatchObject({ title: null, icon: SEAT_FEATURES_ICONS['-'] });
+        expect(featuresOf({ extraLegroom: true })[0]).toMatchObject({ value: true, icon: SEAT_FEATURES_ICONS['+'] });
+        expect(featuresOf({ bluetooth: true })[0]).toMatchObject({
+          value: true,
+          icon: SEAT_FEATURES_ICONS['bluetooth'],
+        });
+      });
+
+      it('orders general, pros, cons; new keys follow the known ones', () => {
+        expect(
+          keysOf({
+            doNotRecline: '-',
+            nearLavatory: '-',
+            minibar: '+',
+            exitRow: '+',
+            nearGalley: '+',
+            extraLegroom: '+',
+            bluetooth: true,
+          })
+        ).toEqual(['bluetooth', 'extraLegroom', 'exitRow', 'nearGalley', 'minibar', 'nearLavatory', 'doNotRecline']);
+      });
+
+      it('merges power and USB flags into one amenity', () => {
+        expect(featuresOf({ usbPort: true, powerOutlet: true })).toMatchObject([
+          { key: 'powerOutlet', title: 'USB and power plug', value: true },
+        ]);
+        expect(featuresOf({ usbPort: true })).toMatchObject([{ key: 'usbPort', title: LOCALES_MAP['EN']['usbPlug'] }]);
+      });
+
+      it('uses the text of the feature key', () => {
+        expect(featuresOf({ extraLegroom: '+' }, 'DE')[0].title).toBe(LOCALES_MAP['DE']['extraLegroom']);
+      });
     });
 
     it('should handle multiple decks', () => {

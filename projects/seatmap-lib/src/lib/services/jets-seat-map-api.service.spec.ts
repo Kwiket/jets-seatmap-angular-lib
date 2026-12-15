@@ -5,6 +5,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { SeatmapAuthService } from './seatmap-auth.service';
 import { IApiFlightRequest, IConfig } from '../types';
+import { DEFAULT_SUPPORTED_FEATURES } from '../constants';
+import { SUPPORTED_BULKS_COUNT } from './bulk-template.service';
 
 function makeConfig(overrides: Partial<IConfig> = {}): IConfig {
   return {
@@ -63,7 +65,7 @@ describe('JetsSeatMapApiService', () => {
     httpMock.verify();
   });
 
-  it('should POST to the seatmap endpoint with flight/lang/units/supportedSeatTypesCount in the body', async () => {
+  it('should POST to the seatmap endpoint with the same body as the React lib', async () => {
     const config = makeConfig();
     const flight = makeFlightRequest();
 
@@ -74,11 +76,24 @@ describe('JetsSeatMapApiService', () => {
 
     const req = httpMock.expectOne(URL);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body.lang).toBe('EN');
-    expect(req.request.body.units).toBe('metric');
-    expect(req.request.body.flight).toMatchObject({ id: 'flt-1', airlineCode: 'AA' });
-    expect(typeof req.request.body.supportedSeatTypesCount).toBe('number');
-    expect(req.request.body.supportedSeatTypesCount).toBeGreaterThan(0);
+    expect(req.request.body).toEqual({
+      flight: {
+        id: 'flt-1',
+        airlineCode: 'AA',
+        flightNo: '100',
+        departureDate: '2026-06-01',
+        departure: 'JFK',
+        arrival: 'LAX',
+        cabinClass: 'A',
+      },
+      lang: 'EN',
+      units: 'metric',
+      capabilities: {
+        supportedSeatTypesCount: 49,
+        supportedBulksCount: SUPPORTED_BULKS_COUNT,
+        supportedFeatures: DEFAULT_SUPPORTED_FEATURES,
+      },
+    });
 
     req.flush(SEATMAP_OK);
     await pending;
@@ -311,6 +326,56 @@ describe('JetsSeatMapApiService', () => {
     expect(req.request.body.flight.id).toBe('flt-1');
     req.flush(SEATMAP_OK);
     await pending;
+  });
+
+  it.each([
+    ['EN', 'EN'],
+    ['de', 'DE'],
+    ['pt-br', 'PT-BR'],
+    ['DA', 'DA'], // known to the API, no built-in texts in this lib
+    ['XX', 'EN'],
+    ['', 'EN'],
+    [undefined, 'EN'],
+  ])('should send lang %s as %s', async (lang, sent) => {
+    const pending = service.getSeatmapData(
+      makeFlightRequest({ lang: lang as IApiFlightRequest['lang'] }),
+      makeConfig()
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const req = httpMock.expectOne(URL);
+    expect(req.request.body.lang).toBe(sent);
+    req.flush(SEATMAP_OK);
+    await pending;
+  });
+
+  describe('answer element of the flight', () => {
+    const decks = (name: string) => ({ seatDetails: { decks: [{ title: name, rows: [] }] } });
+
+    async function titleOf(body: unknown): Promise<string | undefined> {
+      const pending = service.getSeatmapData(makeFlightRequest(), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).flush(body as any);
+      return (await pending).seatDetails?.decks?.[0].title;
+    }
+
+    it('should be the one with the flight id, not the first one', async () => {
+      expect(
+        await titleOf([
+          { id: 'other', ...decks('other') },
+          { id: 'flt-1', ...decks('mine') },
+        ])
+      ).toBe('mine');
+    });
+
+    it('should fall back to the first one with decks when no id matches', async () => {
+      expect(await titleOf([{ id: 'x:E' }, { id: 'x', ...decks('first') }])).toBe('first');
+    });
+
+    it('should fall back to the first one with decks when the matching one has none', async () => {
+      expect(await titleOf([{ id: 'flt-1' }, { id: 'x', ...decks('first') }])).toBe('first');
+    });
   });
 
   describe('error texts (React parity)', () => {

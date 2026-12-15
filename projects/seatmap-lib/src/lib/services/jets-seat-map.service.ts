@@ -110,17 +110,8 @@ export class JetsSeatMapService {
   }> {
     const apiResponse = await this.apiService.getSeatmapData(
       {
-        id: flight.id,
-        airlineCode: flight.airlineCode,
-        flightNo: flight.flightNo,
-        departureDate: flight.departureDate,
-        departure: flight.departure,
-        arrival: flight.arrival,
-        cabinClass: flight.cabinClass,
-        passengerType: flight.passengerType,
-        planeCode: flight.planeCode,
-        startRow: flight.startRow,
-        endRow: flight.endRow,
+        // React parity (api.js): all host fields go to the API.
+        ...flight,
         lang: config.lang,
         units: config.units,
       },

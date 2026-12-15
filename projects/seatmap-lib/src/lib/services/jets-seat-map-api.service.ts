@@ -2,8 +2,50 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { IApiFlightRequest, IApiSeatmapResponse, IConfig } from '../types';
-import { DEFAULT_AUTHORIZATION_SCHEME, SEAT_SIZE_BY_TYPE } from '../constants';
+import {
+  DEFAULT_AUTHORIZATION_SCHEME,
+  DEFAULT_LANG,
+  DEFAULT_SUPPORTED_FEATURES,
+  SEAT_SIZE_BY_TYPE,
+} from '../constants';
+import { SUPPORTED_BULKS_COUNT } from './bulk-template.service';
 import { SeatmapAuthService } from './seatmap-auth.service';
+
+/** Languages the API has texts for (same list as the React lib, api.js). */
+const API_SUPPORTED_LANGUAGES = [
+  'AR',
+  'BG',
+  'CN',
+  'CS',
+  'DA',
+  'DE',
+  'EN',
+  'EL',
+  'ES',
+  'ET',
+  'FR',
+  'HE',
+  'HU',
+  'ID',
+  'IT',
+  'JA',
+  'IW',
+  'KO',
+  'LT',
+  'LV',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'RU',
+  'TR',
+  'UK',
+  'SV',
+  'VI',
+  'PT-BR',
+  'FR-CA',
+];
 
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapApiService {
@@ -21,14 +63,20 @@ export class JetsSeatMapApiService {
       Authorization: `${scheme} ${token}`,
     });
 
-    // API expects { flight: {...}, lang, units, supportedSeatTypesCount, metadata? } — React parity (api.js:64)
+    // API expects { flight: {...}, lang, units, capabilities, metadata? } - React parity (api.js)
     const { lang, units, ...flightFields } = flightData;
-    const supportedSeatTypesCount = SEAT_SIZE_BY_TYPE.length - 1; // Exclude zero index
+    const language = lang?.toUpperCase() ?? DEFAULT_LANG;
+    // What this lib can draw: the API replaces or leaves out anything newer.
+    const capabilities = {
+      supportedSeatTypesCount: SEAT_SIZE_BY_TYPE.length - 1, // Exclude zero index
+      supportedBulksCount: SUPPORTED_BULKS_COUNT,
+      supportedFeatures: DEFAULT_SUPPORTED_FEATURES,
+    };
     const body: Record<string, unknown> = {
       flight: this._cleanObject(flightFields),
-      lang,
+      lang: API_SUPPORTED_LANGUAGES.includes(language) ? language : DEFAULT_LANG,
       units,
-      supportedSeatTypesCount,
+      capabilities,
       ...(config.apiMetadata ? { metadata: config.apiMetadata } : {}),
     };
 
@@ -85,9 +133,11 @@ export class JetsSeatMapApiService {
         }
       }
 
-      // API returns array: first element has seatDetails/decks, remaining have per-cabin-class data
-      // (entertainment, wifi, power, cabin measurements keyed by id suffix like ":F", ":B", ":E", ":P")
-      response = rawResponse.find(r => r.seatDetails?.decks?.length || r.decks?.length) ?? rawResponse[0];
+      // API returns array: the element with the flight id has seatDetails/decks (React parity), remaining have
+      // per-cabin-class data (entertainment, wifi, power, cabin measurements keyed by id suffix like ":F", ":B",
+      // ":E", ":P"). No such element with decks: the first element with decks.
+      const withDecks = rawResponse.filter(r => r.seatDetails?.decks?.length || r.decks?.length);
+      response = withDecks.find(r => (r as { id?: string }).id === flightId) ?? withDecks[0] ?? rawResponse[0];
 
       const cabinsByClass: Record<string, any> = {};
       for (const item of rawResponse) {

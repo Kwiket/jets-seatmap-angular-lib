@@ -76,6 +76,37 @@ function sortRowsByTopOffset(deck: IApiDeck): IApiDeck {
   return { ...deck, rows: [...rows].sort((a, b) => a.topOffset! - b.topOffset!) };
 }
 
+/** Measurements may arrive inside the seat `features`; they have their own list. */
+const SEAT_MEASUREMENT_KEYS = ['pitch', 'width', 'recline'];
+
+/** Features that are a disadvantage when the API sends a bare `true` without a sign. */
+const SEAT_FEATURES_CONS = [
+  'nearGalley',
+  'nearLavatory',
+  'nearStairs',
+  'noFloorStorage',
+  'noOverheadStorage',
+  'getColdByExit',
+  'misalignedWindow',
+  'wingInWindow',
+  'limitedRecline',
+  'trayTableInArmrest',
+  'restrictedLegroom',
+];
+
+/** Display order inside a feature group. Other features follow in the API order. */
+const SEAT_FEATURES_ORDER = [
+  'audioVideo',
+  'powerOutlet',
+  'usbPort',
+  'wifiEnabled',
+  'bluetooth',
+  'extraLegroom',
+  'exitRow',
+  'bassinet',
+  ...SEAT_FEATURES_CONS,
+];
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapPreparerService {
   prepareContent(apiResponse: IApiSeatmapResponse, config: IConfig): IDeckData[] {
@@ -446,67 +477,58 @@ export class JetsSeatMapPreparerService {
         value: this._convertUnit(recline, units),
       });
 
-    const f = seat.features;
-    if (!f) return { features, measurements };
-
-    // Helper: React treats any truthy value (true, '+', '-') as feature present.
-    const has = (v: unknown): boolean => v === true || v === '+' || v === '-';
-    // Positive amenity: short localized title, raw API value, icon by key (SVG).
-    const pushPositive = (key: string, apiValue: unknown, opts: { iconKey?: string; titleKey?: string } = {}) => {
-      const iconKey = opts.iconKey ?? key;
-      features.push({
-        key,
-        icon: SEAT_FEATURES_ICONS[iconKey] ?? SEAT_FEATURES_ICONS['+'] ?? '',
-        title: locale[opts.titleKey ?? key] ?? key,
-        uniqId: genFeatureId(),
-        value: typeof apiValue === 'string' && apiValue !== '+' && apiValue !== '-' ? apiValue : true,
-      });
-    };
-    // Negative amenity: title null, localized phrase moves into `value`,
-    // icon is the React "minus" glyph.
-    const pushNegative = (key: string) => {
-      features.push({
-        key,
-        icon: SEAT_FEATURES_ICONS['-'] ?? '',
-        title: null,
-        uniqId: genFeatureId(),
-        value: locale[key] ?? key,
-      });
-    };
-
-    if (has(f.audioVideo)) pushPositive('audioVideo', f.audioVideo);
-
-    // Combine power + USB into single amenity when both present.
-    const hasPower = has(f.powerOutlet);
-    const hasUsb = has(f.usbPort);
-    if (hasPower && hasUsb) {
-      pushPositive('powerOutlet', f.powerOutlet, { iconKey: 'power', titleKey: 'usbPowerPlug' });
-    } else if (hasPower) {
-      pushPositive('powerOutlet', f.powerOutlet, { iconKey: 'power', titleKey: 'powerPlug' });
-    } else if (hasUsb) {
-      pushPositive('usbPort', f.usbPort, { iconKey: 'usb', titleKey: 'usbPlug' });
-    }
-
-    // React uses `wifi` as the public feature key (not `wifiEnabled`) — see
-    // jets-seatmap-react-lib-pub/src/common/data-preparer.js:99. The raw API
-    // field is still `wifiEnabled`; only the emitted key/locale lookup change.
-    if (has(f.wifiEnabled)) pushPositive('wifi', f.wifiEnabled, { iconKey: 'wifi' });
-    if (has(f.bluetooth)) pushPositive('bluetooth', f.bluetooth);
-    if (has(f.extraLegroom)) pushPositive('extraLegroom', f.extraLegroom);
-
-    if (has(f.restrictedLegroom)) pushNegative('restrictedLegroom');
-    if (has(f.nearGalley)) pushNegative('nearGalley');
-    if (has(f.nearLavatory)) pushNegative('nearLavatory');
-    if (has((f as Record<string, unknown>)['nearStairs'])) pushNegative('nearStairs');
-    if (has(f.noFloorStorage)) pushNegative('noFloorStorage');
-    if (has((f as Record<string, unknown>)['noOverheadStorage'])) pushNegative('noOverheadStorage');
-    if (has(f.getColdByExit)) pushNegative('getColdByExit');
-    if (has(f.misalignedWindow)) pushNegative('misalignedWindow');
-    if (has(f.wingInWindow)) pushNegative('wingInWindow');
-    if (has(f.limitedRecline)) pushNegative('limitedRecline');
-    if (has(f.trayTableInArmrest)) pushNegative('trayTableInArmrest');
+    features.push(...this._buildSeatFeatures(seat.features, locale));
 
     return { features, measurements };
+  }
+
+  /**
+   * React parity (data-preparer.js): every seat feature the API sends is shown; its sign comes from the API.
+   *   - `'+'` is a pro, `'-'` is a con, any other text is shown as is.
+   *   - A bare `true` has no sign: `SEAT_FEATURES_CONS` are cons, the rest are positive.
+   * Order: general, pros, cons; inside a group `SEAT_FEATURES_ORDER` first, then the API order.
+   */
+  private _buildSeatFeatures(apiFeatures: IApiSeat['features'], locale: Record<string, string>): ISeatFeature[] {
+    if (!apiFeatures) return [];
+
+    const groups: Record<'general' | 'pros' | 'cons', ISeatFeature[]> = { general: [], pros: [], cons: [] };
+    const isFlag = (v: unknown): boolean => v === true || v === '+' || v === '-';
+
+    // Power + USB flags become one amenity when both are present.
+    const hasPower = isFlag(apiFeatures.powerOutlet);
+    const hasUsb = isFlag(apiFeatures.usbPort);
+
+    const rank = (key: string): number => {
+      const index = SEAT_FEATURES_ORDER.indexOf(key);
+      return index === -1 ? SEAT_FEATURES_ORDER.length : index;
+    };
+    const entries = Object.entries(apiFeatures).sort(([a], [b]) => rank(a) - rank(b));
+
+    for (const [key, value] of entries) {
+      if (!value || SEAT_MEASUREMENT_KEYS.includes(key)) continue;
+
+      const uniqId = genFeatureId();
+      const text = locale[key] ?? key;
+      const ownIcon = SEAT_FEATURES_ICONS[key];
+      const plusIcon = SEAT_FEATURES_ICONS['+'] ?? '';
+
+      if (key === 'powerOutlet' && hasPower) {
+        const title = locale[hasUsb ? 'usbPowerPlug' : 'powerPlug'] ?? key;
+        groups.general.push({ key, icon: SEAT_FEATURES_ICONS['power'] ?? plusIcon, title, uniqId, value: true });
+      } else if (key === 'usbPort' && hasUsb) {
+        if (hasPower) continue;
+        const title = locale['usbPlug'] ?? key;
+        groups.general.push({ key, icon: SEAT_FEATURES_ICONS['usb'] ?? plusIcon, title, uniqId, value: true });
+      } else if (value === '-' || (value === true && SEAT_FEATURES_CONS.includes(key))) {
+        groups.cons.push({ key, icon: SEAT_FEATURES_ICONS['-'] ?? '', title: null, uniqId, value: text });
+      } else if (value === '+' || (value === true && !ownIcon)) {
+        groups.pros.push({ key, icon: plusIcon, title: text, uniqId, value: true });
+      } else {
+        groups.general.push({ key, icon: ownIcon ?? '', title: text, uniqId, value });
+      }
+    }
+
+    return [...groups.general, ...groups.pros, ...groups.cons];
   }
 
   // ─── Deck extras ────────────────────────────────────────────────────────────
@@ -934,68 +956,7 @@ export class JetsSeatMapPreparerService {
     }
 
     // New API features object
-    const nf = newSeat?.features;
-    if (nf) {
-      const has = (v: unknown): boolean => v === true || v === '+' || v === '-';
-      const isNeg = (v: unknown): boolean => v === '-';
-
-      const pushPositive = (key: string, apiValue: unknown, opts: { iconKey?: string; titleKey?: string } = {}) => {
-        const iconKey = opts.iconKey ?? key;
-        features.push({
-          key,
-          icon: SEAT_FEATURES_ICONS[iconKey] ?? SEAT_FEATURES_ICONS['+'] ?? '',
-          title: locale[opts.titleKey ?? key] ?? key,
-          uniqId: genFeatureId(),
-          value: typeof apiValue === 'string' && apiValue !== '+' && apiValue !== '-' ? apiValue : true,
-        });
-      };
-      const pushNegative = (key: string) => {
-        features.push({
-          key,
-          icon: SEAT_FEATURES_ICONS['-'] ?? '',
-          title: null,
-          uniqId: genFeatureId(),
-          value: locale[key] ?? key,
-        });
-      };
-      // For features that can go either way (extraLegroom, exitRow, bassinet): pick by API value.
-      const pushEither = (key: string, apiValue: unknown, opts: { titleKey?: string } = {}) =>
-        isNeg(apiValue) ? pushNegative(key) : pushPositive(key, apiValue, opts);
-
-      if (has(nf.audioVideo)) pushPositive('audioVideo', nf.audioVideo);
-
-      const hasPower = has(nf.powerOutlet);
-      const hasUsb = has(nf.usbPort);
-      if (hasPower && hasUsb) {
-        pushPositive('powerOutlet', nf.powerOutlet, { iconKey: 'power', titleKey: 'usbPowerPlug' });
-      } else if (hasPower) {
-        pushPositive('powerOutlet', nf.powerOutlet, {
-          iconKey: 'power',
-          titleKey: 'powerPlug',
-        });
-      } else if (hasUsb) {
-        pushPositive('usbPort', nf.usbPort, { iconKey: 'usb', titleKey: 'usbPlug' });
-      }
-
-      if (has(nf.wifiEnabled)) pushPositive('wifiEnabled', nf.wifiEnabled, { iconKey: 'wifi' });
-      if (has(nf.bluetooth)) pushPositive('bluetooth', nf.bluetooth);
-
-      if (has(nf.extraLegroom)) pushEither('extraLegroom', nf.extraLegroom, { titleKey: 'extra_legroom' });
-      if (has(nf.exitRow)) pushEither('exitRow', nf.exitRow);
-      if (has(nf.bassinet)) pushEither('bassinet', nf.bassinet);
-
-      if (has(nf.nearGalley)) pushNegative('nearGalley');
-      if (has(nf.nearLavatory)) pushNegative('nearLavatory');
-      if (has((nf as Record<string, unknown>)['nearStairs'])) pushNegative('nearStairs');
-      if (has(nf.noFloorStorage)) pushNegative('noFloorStorage');
-      if (has((nf as Record<string, unknown>)['noOverheadStorage'])) pushNegative('noOverheadStorage');
-      if (has(nf.getColdByExit)) pushNegative('getColdByExit');
-      if (has(nf.misalignedWindow)) pushNegative('misalignedWindow');
-      if (has(nf.wingInWindow)) pushNegative('wingInWindow');
-      if (has(nf.limitedRecline)) pushNegative('limitedRecline');
-      if (has(nf.trayTableInArmrest)) pushNegative('trayTableInArmrest');
-      if (has(nf.restrictedLegroom)) pushNegative('restrictedLegroom');
-    }
+    features.push(...this._buildSeatFeatures(newSeat?.features, locale));
 
     return { features, measurements };
   }

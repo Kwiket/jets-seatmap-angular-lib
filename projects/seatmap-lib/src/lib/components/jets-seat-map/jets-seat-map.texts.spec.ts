@@ -96,6 +96,33 @@ describe('JetsSeatMapComponent · texts like the React lib', () => {
     expect(text(el, '.jets-seat-map__skip-link')).toBe('Skip seat map');
   });
 
+  it.each([
+    ['de', 'Sitzplan'],
+    ['DA', 'Seat map'], // known to the API, no built-in texts
+    ['xx', 'Seat map'],
+  ])('lang %s gives the heading "%s"', async (lang, heading) => {
+    const el = await setup(lang);
+    expect(text(el, '.jets-seat-map__heading')).toBe(heading);
+  });
+
+  it('loads again only when the language really changes', async () => {
+    await setup('de');
+    const service = TestBed.inject(JetsSeatMapService) as unknown as ReturnType<typeof makeMockSeatMapService>;
+    expect(service.getSeatMapData).toHaveBeenCalledTimes(1);
+
+    const change = async (lang: string) => {
+      const config = { ...fixture.componentInstance.config, lang } as IConfig;
+      fixture.componentRef.setInput('config', config);
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    await change('de');
+    await change('DE');
+    expect(service.getSeatMapData).toHaveBeenCalledTimes(1);
+    await change('fr');
+    expect(service.getSeatMapData).toHaveBeenCalledTimes(2);
+  });
+
   it('translates the heading, skip link and toggle', async () => {
     const el = await setup('DE');
     expect(text(el, '.jets-seat-map__heading')).toBe('Sitzplan');

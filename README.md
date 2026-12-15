@@ -398,6 +398,8 @@ type TLang =
   | 'AR' | 'JA' | 'KO' | 'TR' | 'NL' | 'PL' | 'CS' | 'UK' | 'VI';
 ```
 
+`lang` is not case-sensitive (`'de'` = `'DE'`). An unknown value falls back to `EN`.
+
 Minimal `config`:
 
 ```typescript
