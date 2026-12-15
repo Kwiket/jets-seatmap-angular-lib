@@ -113,23 +113,41 @@ describe('JetsTooltipComponent', () => {
       expect(price?.textContent?.trim()).toBe('USD 29');
     });
 
-    it('hugs a single-char currency glyph to the price (no space)', () => {
+    it('keeps a space after a single-char currency glyph (React parity)', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ number: '13A', price: 29, currency: '$' }),
       });
       fixture.detectChanges();
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
-      expect(price?.textContent?.trim()).toBe('$29');
+      expect(price?.textContent?.trim()).toBe('$ 29');
     });
 
-    it('currencyOverride wins over seat.currency, single-char hugs the price', () => {
+    it('shows only the number when there is no currency', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: 29, currency: undefined }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent).toBe('29');
+    });
+
+    it('keeps "Free" for a price of 0', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: 0, currency: 'USD' }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent?.trim()).toBe('Free');
+    });
+
+    it('currencyOverride wins over seat.currency, with a space like the React lib', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ number: '13A', price: 29, currency: 'USD' }),
       });
-      component.currencyOverride = '$';
+      component.currencyOverride = '€';
       fixture.detectChanges();
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
-      expect(price?.textContent?.trim()).toBe('$29');
+      expect(price?.textContent?.trim()).toBe('€ 29');
     });
 
     it('currencyOverride with multi-char value keeps the separating space', () => {
@@ -590,9 +608,32 @@ describe('JetsTooltipComponent', () => {
       expect(r.reason).toBe('passengerTypeRestricted');
       expect(r.message).toBeTruthy();
       expect(r.message!.length).toBeGreaterThan(0);
-      // English (default locale) — must mention "not available for" and the passenger label.
-      expect(r.message).toMatch(/not available for/i);
-      expect(r.message).toContain('Infant');
+      // React parity: the seat's allowed types, not the passenger.
+      expect(r.message).toBe('The seat is only for: adults');
+    });
+
+    it('lists the allowed types in the locale like the React lib', () => {
+      component.data = makeTooltipData({
+        lang: 'FR',
+        seat: makeSeat({ passengerTypes: ['CHD', 'INF'] }),
+        nextPassenger: { id: 'p1', passengerType: 'ADT' },
+      });
+      component.isSelectAvailable = true;
+
+      expect(component.getSelectDisabledReason().message).toBe('Le siège est uniquement pour: enfants, nourrissons');
+    });
+
+    it('gives no reason text when none of the seat types is ADT, CHD or INF', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['XYZ'] }),
+        nextPassenger: { id: 'p1', passengerType: 'ADT' },
+      });
+      component.isSelectAvailable = true;
+
+      const r = component.getSelectDisabledReason();
+      expect(r.disabled).toBe(true);
+      expect(r.reason).toBe('passengerTypeRestricted');
+      expect(r.message).toBe('');
     });
 
     it('returns noPassengerLeft when isSelectAvailable is false and no type mismatch', () => {
@@ -605,7 +646,7 @@ describe('JetsTooltipComponent', () => {
       const r = component.getSelectDisabledReason();
       expect(r.disabled).toBe(true);
       expect(r.reason).toBe('noPassengerLeft');
-      expect(r.message).toBeTruthy();
+      expect(r.message).toBe('No passenger available to select');
     });
 
     it('isSelectDisabled() facade returns the same boolean as getSelectDisabledReason().disabled', () => {
@@ -636,7 +677,7 @@ describe('JetsTooltipComponent', () => {
 
       expect(reasonEl).toBeTruthy();
       expect(reasonEl.textContent?.trim().length).toBeGreaterThan(0);
-      expect(reasonEl.textContent).toMatch(/Infant/);
+      expect(reasonEl.textContent.trim()).toBe('The seat is only for: adults');
 
       // aria-describedby on the button points at the reason element's id.
       const describedBy = selectBtn.getAttribute('aria-describedby');
@@ -685,8 +726,7 @@ describe('JetsTooltipComponent', () => {
       const payload = blockedSpy.mock.calls[0][0];
       expect(payload.seat.number).toBe('12A');
       expect(payload.reason).toBe('passengerTypeRestricted');
-      expect(payload.message).toBeTruthy();
-      expect(payload.message).toMatch(/Infant/);
+      expect(payload.message).toBe('The seat is only for: adults');
     });
 
     it('clicking the enabled Select button still emits select and NOT selectAttemptBlocked', () => {
