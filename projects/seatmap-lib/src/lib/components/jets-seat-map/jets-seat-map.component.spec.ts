@@ -2086,10 +2086,9 @@ describe('JetsSeatMapComponent', () => {
       expect(payload.availabilityData).not.toEqual(component.availability);
     });
 
-    it('should emit heightInPx/widthInPx as native (rendered = value × scaleFactor)', async () => {
+    it('should measure heightInPx/widthInPx on screen when the API data has no offsets', async () => {
       // jsdom's getBoundingClientRect returns zeros; stub it to a known rendered size
-      // so we can assert the inverse-scale calculation. The contract says:
-      //   heightInPx × scaleFactor === rendered pixels
+      // so we can assert the inverse-scale calculation.
       const fakeRect: DOMRect = {
         width: 200,
         height: 1000,

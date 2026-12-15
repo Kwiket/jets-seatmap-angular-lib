@@ -850,5 +850,35 @@ describe('JetsSeatMapService', () => {
       const result = await serviceWithApiResponse(response).getSeatMapData(flight, undefined, undefined, config);
       expect(result.plane).toBeNull();
     });
+
+    it('prepares the same content again from the saved API answer and does not change the answer', async () => {
+      const response: IApiSeatmapResponse = {
+        decks: [
+          {
+            rows: [
+              {
+                number: 2,
+                topOffset: 150,
+                seatScheme: 'S-S',
+                classCode: 'E',
+                seats: [{ letter: 'A' }, { letter: 'B' }],
+              },
+              { number: 1, topOffset: 0, seatScheme: 'S-S', classCode: 'E', seats: [{ letter: 'A' }, { letter: 'B' }] },
+            ],
+          },
+        ],
+      };
+      const before = JSON.stringify(response);
+      const mapConfig = { ...config, width: 400 };
+      const svc = serviceWithApiResponse(response);
+      const withoutIds = (content: IDeckData[]) => JSON.stringify(content, (k, v) => (k === 'uniqId' ? undefined : v));
+
+      const loaded = await svc.getSeatMapData(flight, undefined, undefined, mapConfig);
+      const again = svc.prepareSeatMapData(loaded.apiResponse!, flight, undefined, undefined, mapConfig);
+
+      expect(withoutIds(again.content)).toBe(withoutIds(loaded.content));
+      expect(again.availableCabins).toEqual(loaded.availableCabins);
+      expect(JSON.stringify(response)).toBe(before);
+    });
   });
 });

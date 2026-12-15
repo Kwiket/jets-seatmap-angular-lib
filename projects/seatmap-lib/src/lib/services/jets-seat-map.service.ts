@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
+  IApiSeatmapResponse,
   IAvailableSeatsData,
   IConfig,
   IDeckData,
@@ -107,6 +108,7 @@ export class JetsSeatMapService {
     availableCabins: { code: string; title: string }[];
     availabilityData?: IAvailableSeatsData;
     plane?: IPlaneData | null;
+    apiResponse?: IApiSeatmapResponse;
   }> {
     const apiResponse = await this.apiService.getSeatmapData(
       {
@@ -118,6 +120,23 @@ export class JetsSeatMapService {
       config
     );
 
+    return {
+      ...this.prepareSeatMapData(apiResponse, flight, availability, passengers, config),
+      media: apiResponse.media,
+      availabilityData: apiResponse.availabilityData,
+      plane: apiResponse.plane,
+      apiResponse,
+    };
+  }
+
+  /** Builds the content from an API answer, without a request. The answer is not changed. */
+  prepareSeatMapData(
+    apiResponse: IApiSeatmapResponse,
+    flight: IFlight,
+    availability: TSeatAvailability | undefined,
+    passengers: IPassenger[] | undefined,
+    config: IConfig
+  ): { content: IDeckData[]; availableCabins: { code: string; title: string }[] } {
     let content = this.preparer.prepareContent(apiResponse, config);
 
     // Compute available cabins from full (unfiltered) content
@@ -137,13 +156,7 @@ export class JetsSeatMapService {
       content = this.setPassengersHandler(content, withAbbr);
     }
 
-    return {
-      content,
-      media: apiResponse.media,
-      availableCabins,
-      availabilityData: apiResponse.availabilityData,
-      plane: apiResponse.plane,
-    };
+    return { content, availableCabins };
   }
 
   /**
