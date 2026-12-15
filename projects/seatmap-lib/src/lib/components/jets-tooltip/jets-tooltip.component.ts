@@ -124,12 +124,16 @@ let _tooltipDialogUid = 0;
                     [class.jets-tooltip--amenity-negative]="amenity.title === null"
                     [class]="amenity.cssClass || ''"
                   >
-                    <span
-                      class="jets-tooltip--amenity-icon"
-                      [class]="amenity.cssClass ? amenity.cssClass + '-icon' : ''"
-                      aria-hidden="true"
-                      [innerHTML]="safeSvg(amenity.icon)"
-                    ></span>
+                    @if (isTitleShown(amenity)) {
+                      <span class="jets-tooltip--amenity-title">{{ amenity.title }}</span>
+                    } @else {
+                      <span
+                        class="jets-tooltip--amenity-icon"
+                        [class]="amenity.cssClass ? amenity.cssClass + '-icon' : ''"
+                        aria-hidden="true"
+                        [innerHTML]="safeSvg(amenity.icon)"
+                      ></span>
+                    }
                     <span
                       class="jets-tooltip--amenity-text"
                       [class]="amenity.cssClass ? amenity.cssClass + '-label' : ''"
@@ -420,6 +424,11 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (typeof v === 'string' && v.length > 0) return v;
     if (typeof v === 'number') return String(v);
     return amenity.title ?? null;
+  }
+
+  /** React parity (TooltipGlobal.view.js): a text feature without an icon has its title in the place of the icon. */
+  isTitleShown({ icon, title, value }: ISeatFeature): boolean {
+    return !icon && !!title && typeof value === 'string' && value.length > 0;
   }
 
   /**

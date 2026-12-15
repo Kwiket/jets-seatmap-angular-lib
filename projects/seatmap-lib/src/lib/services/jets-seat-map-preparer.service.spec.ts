@@ -346,6 +346,88 @@ describe('JetsSeatMapPreparerService', () => {
       expect(power?.value).toBe(true);
     });
 
+    describe.each([
+      ['with seatScheme', { seatScheme: 'S', number: 1, seatType: 1 }],
+      ['without seatScheme', {}],
+    ])('cabin amenities per class, rows %s', (_name, row) => {
+      const ENTERTAINMENT = { exists: true, summary: 'Free entertainment' };
+      const WIFI = { exists: true, summary: 'Wi-Fi enabled' };
+      const AC_USB = { exists: true, summary: 'Power available: AC/USB', powerOutlet: true, usbPort: true };
+      const USB = { exists: true, summary: 'Power available: USB', powerOutlet: false, usbPort: true };
+
+      function featuresOf(
+        amenitiesByClass: Record<string, unknown>,
+        classCode: string,
+        features: Record<string, unknown> = {}
+      ) {
+        const seat = { letter: 'A', seatNumber: '1A', seatType: 1, features };
+        const response = {
+          // Flight-level data must not be used when there is data per class.
+          entertainment: ENTERTAINMENT,
+          wifi: WIFI,
+          power: AC_USB,
+          amenitiesByClass,
+          decks: [{ rows: [{ ...row, classCode, seats: [seat] }] }],
+        } as unknown as IApiSeatmapResponse;
+        const prepared = service.prepareContent(response, baseConfig)[0].rows[0].seats.find(s => s.number === '1A');
+        return prepared?.features ?? [];
+      }
+
+      it('takes the amenities of the class of the seat', () => {
+        const byClass = {
+          B: { power: AC_USB, wifi: WIFI },
+          E: { wifi: WIFI, power: USB, entertainment: ENTERTAINMENT },
+        };
+        expect(featuresOf(byClass, 'B').map(f => f.value)).toEqual(['Power available: AC/USB', 'Wi-Fi enabled']);
+        expect(featuresOf(byClass, 'E').map(f => f.value)).toEqual([
+          'Free entertainment',
+          'Power available: USB',
+          'Wi-Fi enabled',
+        ]);
+      });
+
+      it('uses one power key and title for every kind of power', () => {
+        for (const power of [AC_USB, USB]) {
+          expect(featuresOf({ E: { power } }, 'E')).toEqual([
+            {
+              key: 'power',
+              title: LOCALES_MAP['EN']['power'],
+              icon: SEAT_FEATURES_ICONS['power'],
+              value: power.summary,
+              uniqId: expect.anything(),
+            },
+          ]);
+        }
+      });
+
+      it('shows nothing for a class without data', () => {
+        expect(featuresOf({ B: { power: AC_USB } }, 'E')).toEqual([]);
+        expect(featuresOf({}, 'E')).toEqual([]);
+      });
+
+      it('needs both `exists` and `summary`', () => {
+        const amenities = {
+          entertainment: { exists: null, summary: 'n/a' },
+          power: { exists: false, summary: 'No power' },
+          wifi: { exists: true },
+        };
+        expect(featuresOf({ E: amenities }, 'E')).toEqual([]);
+      });
+
+      it('prefers the value of the seat, also an empty one', () => {
+        const byClass = { E: { entertainment: ENTERTAINMENT, wifi: WIFI } };
+        expect(featuresOf(byClass, 'E', { audioVideo: '+', wifi: null })).toMatchObject([
+          { key: 'audioVideo', icon: SEAT_FEATURES_ICONS['+'], title: LOCALES_MAP['EN']['audioVideo'], value: true },
+        ]);
+      });
+
+      it('shows Bluetooth of the seat, not of the cabin', () => {
+        const byClass = { E: { bluetooth: { exists: true, summary: 'Bluetooth audio' } } };
+        expect(featuresOf(byClass, 'E')).toEqual([]);
+        expect(featuresOf(byClass, 'E', { bluetooth: '+' })).toMatchObject([{ key: 'bluetooth' }]);
+      });
+    });
+
     // Both API formats: rows with `seatScheme` (all real answers) and rows without it.
     describe.each([
       ['with seatScheme', { seatScheme: 'S', number: 1, seatType: 1, classCode: 'E' }],

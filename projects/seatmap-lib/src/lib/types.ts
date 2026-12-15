@@ -789,6 +789,11 @@ export interface IApiSeatmapResponse {
     usbPort?: boolean;
     powerOutlet?: boolean;
   };
+  /**
+   * Amenities per cabin class (keyed by class code: F, B, P, E). When set, a seat shows the amenities
+   * of its own class and the flight-level ones above are not used.
+   */
+  amenitiesByClass?: Record<string, Pick<IApiSeatmapResponse, 'entertainment' | 'wifi' | 'power'>>;
 }
 
 // ─── Legacy types ─────────────────────────────────────────────────────────────
