@@ -276,4 +276,100 @@ describe('JetsSeatListComponent', () => {
     // Real seats: 1A (30), 1C (20), 2A (5). Asc → 2A, 1C, 1A.
     expect(cells).toEqual(['2A', '1C', '1A']);
   });
+
+  const cells = (selector: string) =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll(selector)).map(el => el.textContent?.trim());
+
+  const showSeats = (seats: ISeatData[]) => {
+    component.content = [{ rows: [{ id: 'r', name: '9', seats }], number: 1, scale: 1 }];
+    fixture.detectChanges();
+  };
+
+  it('Features column shows title or value, never the boolean value or a measurement', () => {
+    showSeats([
+      makeSeat({
+        id: 'f',
+        number: '9A',
+        features: [
+          { key: 'wifi', title: 'Wi-Fi', value: true },
+          { key: 'limitedRecline', title: null, value: 'Limited recline' },
+          { key: 'unknown', title: null, value: true },
+        ],
+        measurements: [{ key: 'pitch', title: 'Pitch', value: '31' }],
+      }),
+      makeSeat({ id: 'n', number: '9B' }),
+    ]);
+    expect(cells('tbody .jets-seat-list__col-features')).toEqual(['Wi-Fi, Limited recline', '—']);
+  });
+
+  it('marks the columns that drop on a narrow list', () => {
+    showSeats([makeSeat({ id: 'f', number: '9A', features: [{ key: 'wifi', title: 'Wi-Fi' }] })]);
+    expect(cells('thead .jets-seat-list__col-cabin')).toEqual(['Cabin']);
+    expect(cells('thead .jets-seat-list__col-position')).toEqual(['Position']);
+    expect(cells('thead .jets-seat-list__col-features')).toEqual(['Features']);
+  });
+
+  describe('deck filter', () => {
+    const twoDecks = (): IDeckData[] => [
+      { rows: [{ id: 'a', seats: [makeSeat({ id: 'l', number: '33A' })] }], number: 1 },
+      { rows: [{ id: 'b', seats: [makeSeat({ id: 'u', number: '1A' })] }], number: 2 },
+    ];
+    const deckSelect = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('select[name="deckFilter"]');
+
+    it('is not there on a plane with one deck', () => {
+      expect(deckSelect()).toBeNull();
+    });
+
+    it('shows the seats of the chosen deck', async () => {
+      fixture.componentRef.setInput('content', twoDecks());
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(cells('select[name="deckFilter"] option')).toEqual(['All decks', 'Deck 1', 'Deck 2']);
+      expect(cells('tbody td:nth-child(2)')).toEqual(['33A', '1A']);
+
+      deckSelect()!.value = '1';
+      deckSelect()!.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(cells('tbody td:nth-child(2)')).toEqual(['1A']);
+    });
+
+    it('uses the list language', () => {
+      fixture.componentRef.setInput('content', twoDecks());
+      fixture.componentRef.setInput('lang', 'DE');
+      fixture.detectChanges();
+      expect(cells('select[name="deckFilter"] option')[0]).toBe('Alle Decks');
+    });
+  });
+
+  describe('selectDisabledReason', () => {
+    const button = () => (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('tbody button')!;
+    const setReason = (reason: string | null) => {
+      fixture.componentRef.setInput('isSelectAvailable', true);
+      fixture.componentRef.setInput('selectDisabledReason', () => reason);
+      showSeats([makeSeat({ id: 'p', number: '9A', price: 29, currency: 'USD' })]);
+    };
+
+    it('disables the button, puts the reason into its name and blocks the select', () => {
+      setReason('The seat is only for: children');
+      const spy = vi.fn();
+      component.seatSelected.subscribe(spy);
+      component.onSelectClick(component.content[0].rows[0].seats[0]);
+      expect(button().disabled).toBe(true);
+      expect(button().getAttribute('aria-label')).toBe('USD 29, The seat is only for: children');
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('disables the button without a text for an empty reason', () => {
+      setReason('');
+      expect(button().disabled).toBe(true);
+      expect(button().hasAttribute('aria-label')).toBe(false);
+    });
+
+    it('leaves the button enabled for null', () => {
+      setReason(null);
+      expect(button().disabled).toBe(false);
+      expect(button().hasAttribute('aria-label')).toBe(false);
+    });
+  });
 });

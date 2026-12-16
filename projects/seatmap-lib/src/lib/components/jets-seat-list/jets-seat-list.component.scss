@@ -16,6 +16,12 @@
   -moz-appearance: none;
 }
 
+:host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
 .jets-seat-list {
   display: flex;
   flex-direction: column;
@@ -24,6 +30,8 @@
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   width: 100%;
   box-sizing: border-box;
+  // The table reacts to the width of the list, not of the page.
+  container-type: inline-size;
 }
 
 .jets-seat-list__filters {
@@ -97,6 +105,25 @@
 
   tbody tr:hover {
     background: #f7fbff;
+  }
+}
+
+// Columns drop one by one so the rest fits a narrow list (same steps as the React lib).
+@container (max-width: 600px) {
+  .jets-seat-list__col-features {
+    display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .jets-seat-list__col-position {
+    display: none;
+  }
+}
+
+@container (max-width: 340px) {
+  .jets-seat-list__col-cabin {
+    display: none;
   }
 }
 

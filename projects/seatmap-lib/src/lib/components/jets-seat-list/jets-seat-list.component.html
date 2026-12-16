@@ -2,6 +2,18 @@
   <fieldset class="jets-seat-list__filters">
     <legend class="cdk-visually-hidden">{{ filtersLegend }}</legend>
 
+    @if (decks.length) {
+      <label class="jets-seat-list__select">
+        <span>{{ deckFilterLabel }}</span>
+        <select [(ngModel)]="deckFilter" name="deckFilter">
+          <option value="all">{{ allDecksLabel }}</option>
+          @for (deck of decks; track deck.value) {
+            <option [value]="deck.value">{{ deck.label }}</option>
+          }
+        </select>
+      </label>
+    }
+
     <label class="jets-seat-list__select">
       <span>{{ positionFilterLabel }}</span>
       <select [(ngModel)]="positionFilter" name="positionFilter">
@@ -42,10 +54,10 @@
         <tr>
           <th scope="col" class="jets-seat-list__col-row">{{ loc['row'] || 'Row' }}</th>
           <th scope="col">{{ loc['seat'] || 'Seat' }}</th>
-          <th scope="col">{{ loc['cabin'] || 'Cabin' }}</th>
-          <th scope="col">{{ loc['position'] || 'Position' }}</th>
+          <th scope="col" class="jets-seat-list__col-cabin">{{ loc['cabin'] || 'Cabin' }}</th>
+          <th scope="col" class="jets-seat-list__col-position">{{ loc['position'] || 'Position' }}</th>
           @if (showFeaturesColumn) {
-            <th scope="col">{{ loc['features'] || 'Features' }}</th>
+            <th scope="col" class="jets-seat-list__col-features">{{ loc['features'] || 'Features' }}</th>
           }
           @if (showActions) {
             <th scope="col">{{ loc['action'] || 'Action' }}</th>
@@ -57,10 +69,10 @@
           <tr>
             <td class="jets-seat-list__col-row">{{ entry.rowNumber }}</td>
             <td>{{ entry.seat.number || entry.seat.letter }}</td>
-            <td>{{ cabinLabel(entry.seat) }}</td>
-            <td>{{ positionLabel(entry) }}</td>
+            <td class="jets-seat-list__col-cabin">{{ cabinLabel(entry.seat) }}</td>
+            <td class="jets-seat-list__col-position">{{ positionLabel(entry) }}</td>
             @if (showFeaturesColumn) {
-              <td>{{ featuresLabel(entry.seat) }}</td>
+              <td class="jets-seat-list__col-features">{{ featuresLabel(entry.seat) }}</td>
             }
             @if (showActions) {
               <td>
@@ -85,6 +97,7 @@
                     type="button"
                     class="jets-seat-list__action jets-seat-list__action--select"
                     [disabled]="isSelectDisabled(entry.seat)"
+                    [attr.aria-label]="selectAriaLabel(entry.seat)"
                     (click)="onSelectClick(entry.seat)"
                   >
                     {{ selectButtonLabel(entry.seat) }}

@@ -32,7 +32,10 @@
     #mapContainer
     class="jets-seat-map"
     [class.jets-seat-map--horizontal]="resolvedConfig.horizontal"
-    [style.width.px]="effectiveView === 'list' ? null : (horizontalContainerWidth ?? resolvedConfig.width)"
+    [style.width.px]="
+      effectiveView === 'list' ? resolvedConfig.width : (horizontalContainerWidth ?? resolvedConfig.width)
+    "
+    [style.max-width]="effectiveView === 'list' ? '100%' : null"
     [style.height.px]="effectiveView === 'list' ? null : horizontalContainerHeight"
     [style.background-color]="resolvedConfig.colorTheme?.seatMapBackgroundColor"
     [style.font-family]="resolvedConfig.colorTheme?.fontFamily || null"
@@ -63,7 +66,7 @@
               inputs: {
                 data: activeTooltip,
                 isSelectAvailable: isSelectAvailable,
-                showActions: hasAvailability && !hideTooltipButtons,
+                showActions: !hideTooltipButtons,
                 showPrice: resolvedConfig.visibleSeatPriceLabels ?? false,
                 colorTheme: resolvedConfig.colorTheme,
                 rightToLeft: resolvedConfig.rightToLeft ?? false,
@@ -79,7 +82,7 @@
         <sm-jets-tooltip
           [data]="activeTooltip"
           [isSelectAvailable]="isSelectAvailable"
-          [showActions]="hasAvailability && !hideTooltipButtons"
+          [showActions]="!hideTooltipButtons"
           [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
           [colorTheme]="resolvedConfig.colorTheme"
           [rightToLeft]="resolvedConfig.rightToLeft ?? false"
@@ -129,9 +132,9 @@
         [content]="content"
         [lang]="$any(lang)"
         [colorTheme]="resolvedConfig.colorTheme"
-        [showActions]="hasAvailability"
         [isSelectAvailable]="isSelectAvailable"
         [currencySign]="resolvedConfig.currencySign || ''"
+        [selectDisabledReason]="listSelectDisabledReason"
         (seatSelected)="onTooltipSelect($event)"
         (seatUnselected)="onTooltipUnselect($event)"
       />

@@ -1499,6 +1499,18 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     );
   }
 
+  /**
+   * React parity (SeatMap.js `getSelectDisabledReason`): why the list view cannot select this
+   * seat for the next passenger; `null` = it can. Same texts as in the tooltip.
+   */
+  readonly listSelectDisabledReason = (seat: ISeatData): string | null => {
+    if (!this._isSeatSelectDisabled(seat)) return null;
+    const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'];
+    if (!this.isSelectAvailable) return locale['noPassengerToSelect'];
+    const types = (seat.passengerTypes ?? []).filter(type => ['ADT', 'CHD', 'INF'].includes(type));
+    return types.length ? `${locale['seatRestrictions']}: ${types.map(type => locale[type] || type).join(', ')}` : '';
+  };
+
   private _showTooltip(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
     const { seat, element, event } = payload;
 

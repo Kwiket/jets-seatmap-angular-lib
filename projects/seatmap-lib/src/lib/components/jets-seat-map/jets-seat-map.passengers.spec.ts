@@ -173,4 +173,114 @@ describe('JetsSeatMapComponent: passengers and seat selection', () => {
     expect(passengersChanged).not.toHaveBeenCalled();
     expect(tooltipChanged).toHaveBeenCalledTimes(1); // availability only, as before
   });
+
+  describe('select buttons in the list view and in the tooltip', () => {
+    const LIST = makeConfig({ width: 700, wcag: { alternativeView: 'list' } });
+    const ADT: IPassenger = { id: 'p1', passengerType: 'ADT' };
+    const all = (selector: string) =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(selector));
+    const listButtons = () =>
+      (all('sm-jets-seat-list tbody button') as HTMLButtonElement[]).map(b => [
+        b.textContent?.trim(),
+        b.disabled ? 'off' : 'on',
+        b.getAttribute('aria-label'),
+      ]);
+    const openTooltip = () => {
+      component.onSeatClick({ seat: seat('1A'), element: fixture.nativeElement });
+      fixture.detectChanges();
+    };
+
+    it('list without availability and passengers: buttons are off with a reason', async () => {
+      await load({ config: LIST });
+      const off = ['Select', 'off', 'Select, No passenger available to select'];
+      expect(listButtons()).toEqual([off, off]);
+    });
+
+    it('list without availability: a waiting passenger can select and unselect a seat', async () => {
+      await load({ config: LIST, passengers: [ADT] });
+      const spy = vi.fn();
+      component.seatSelected.subscribe(spy);
+      expect(listButtons()[0]).toEqual(['Select', 'on', null]);
+
+      all('sm-jets-seat-list tbody button')[0].click();
+      fixture.detectChanges();
+      expect(spy.mock.calls[0][0][0].seat.seatLabel).toBe('1A');
+      expect(listButtons().map(b => b.slice(0, 2))).toEqual([
+        ['Unselect', 'on'],
+        ['Select', 'off'],
+      ]);
+
+      all('sm-jets-seat-list tbody button')[0].click();
+      fixture.detectChanges();
+      expect(passenger('p1').seat).toBeFalsy();
+      expect(listButtons()[1]).toEqual(['Select', 'on', null]);
+    });
+
+    it('list with an empty availability: every seat is "Unavailable"', async () => {
+      await load({ config: LIST, availability: [], passengers: [ADT] });
+      const off = ['Unavailable', 'off', null];
+      expect(listButtons()).toEqual([off, off]);
+    });
+
+    it('list: a seat for another passenger type is off with a reason', async () => {
+      await load({
+        config: LIST,
+        availability: [{ ...AVAILABILITY[0], onlyForPassengerType: ['CHD', 'INF'] }, AVAILABILITY[1]],
+        passengers: [ADT],
+      });
+      expect(listButtons()).toEqual([
+        ['USD 10', 'off', 'USD 10, The seat is only for: children, infants'],
+        ['USD 10', 'on', null],
+      ]);
+    });
+
+    it('list: with no passenger left that reason comes before the passenger type', async () => {
+      await load({ config: LIST, availability: [{ ...AVAILABILITY[0], onlyForPassengerType: ['CHD'] }] });
+      expect(listButtons()[0][2]).toBe('USD 10, No passenger available to select');
+    });
+
+    it('tooltip without availability shows the buttons; Select is on only with a waiting passenger', async () => {
+      await load({ passengers: [ADT] });
+      openTooltip();
+      expect(all('sm-jets-tooltip .jets-tooltip--btns-block button').length).toBe(2);
+      expect(all('sm-jets-tooltip [aria-disabled="true"]').length).toBe(0);
+
+      set('passengers', []);
+      openTooltip();
+      expect(all('sm-jets-tooltip .jets-tooltip--btns-block button').length).toBe(2);
+      expect(all('sm-jets-tooltip [aria-disabled="true"]').length).toBe(1);
+    });
+
+    it('a seat selected before availability arrives stays selected when it is listed', async () => {
+      await load({ passengers: [ADT] });
+      component.onTooltipSelect(seat('1A'));
+      set('availability', AVAILABILITY);
+      expect(seat('1A').status).toBe(ENTITY_STATUS_MAP.selected);
+      expect(seat('1A').price).toBe(10);
+      expect(passenger('p1').seat?.seatLabel).toBe('1A');
+    });
+
+    it('a seat selected before availability arrives is freed when it is not listed', async () => {
+      await load({ passengers: [ADT] });
+      component.onTooltipSelect(seat('1A'));
+      set('availability', [AVAILABILITY[1]]);
+      expect(seat('1A').status).toBe(ENTITY_STATUS_MAP.unavailable);
+      expect(passenger('p1').seat).toBeFalsy();
+    });
+
+    it.each([false, true])('the list view keeps config.width (horizontal: %s)', async horizontal => {
+      await load({ config: { ...LIST, horizontal } });
+      const map = all('.jets-seat-map')[0];
+      expect(map.style.width).toBe('700px');
+      expect(map.style.maxWidth).toBe('100%');
+      fixture.componentRef.setInput('config', { ...LIST, horizontal, width: 400 });
+      fixture.detectChanges();
+      expect(map.style.width).toBe('400px');
+    });
+
+    it('the map view has no max-width', async () => {
+      await load({});
+      expect(all('.jets-seat-map')[0].style.maxWidth).toBe('');
+    });
+  });
 });

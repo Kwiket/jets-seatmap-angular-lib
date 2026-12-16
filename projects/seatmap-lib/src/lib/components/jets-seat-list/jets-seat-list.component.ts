@@ -23,6 +23,7 @@ interface ISeatRow {
   /** Passenger-facing row number (e.g. '43'), derived from the seat number. */
   rowNumber: string;
   position: TSeatPosition | null;
+  deckIndex: number;
 }
 
 /** Position filter values for the single `<select>` (window / aisle are mutually exclusive). */
@@ -53,11 +54,18 @@ export class JetsSeatListComponent {
   @Input() isSelectAvailable = false;
   /** `config.currencySign`: wins over the seat's own currency in price labels (React parity). */
   @Input() currencySign = '';
+  /**
+   * Why the Select button of a seat is disabled: a text for screen readers ('' = disabled
+   * without a text), `null` = enabled. When not set, `isSelectAvailable` alone decides.
+   */
+  @Input() selectDisabledReason?: (seat: ISeatData) => string | null;
 
   @Output() seatSelected = new EventEmitter<ISeatData>();
   @Output() seatUnselected = new EventEmitter<ISeatData>();
 
   // ─── Filter / sort state (driven by [(ngModel)] in the template) ────────
+  /** 'all' or the index of a deck in `content`. */
+  deckFilter = 'all';
   /** Window / aisle are mutually exclusive, so a single dropdown drives both. */
   positionFilter: TSeatPositionFilter = 'all';
   filterExtraLegroom = false;
@@ -69,7 +77,7 @@ export class JetsSeatListComponent {
   /** Flatten content → all real seats, tagged with parent row info. */
   get flatSeats(): ISeatRow[] {
     const result: ISeatRow[] = [];
-    for (const deck of this.content || []) {
+    for (const [deckIndex, deck] of (this.content || []).entries()) {
       for (const row of deck.rows || []) {
         for (const seat of row.seats || []) {
           if (seat.type !== 'seat') continue;
@@ -78,11 +86,21 @@ export class JetsSeatListComponent {
             row,
             rowNumber: this._rowNumber(seat),
             position: computeSeatPosition(seat, row),
+            deckIndex,
           });
         }
       }
     }
     return result;
+  }
+
+  /** Options of the deck filter; empty on a plane with one deck (no deck filter). */
+  get decks(): { value: string; label: string }[] {
+    if (!this.content || this.content.length < 2) return [];
+    return this.content.map((deck, i) => ({
+      value: String(i),
+      label: `${this.deckFilterLabel} ${deck.number ?? i + 1}`,
+    }));
   }
 
   /** Apply filter checkboxes then sort by the chosen key. */
@@ -116,21 +134,12 @@ export class JetsSeatListComponent {
   }
 
   /**
-   * Comma-joined titles of amenity features (those with `value == null`).
-   * Dimensions (`pitch` / `width` / `recline`) are intentionally excluded —
-   * they live in their own column in tooltip view and would clutter the
-   * Features cell here.
+   * React parity (SeatList.js `featuresLabel`): comma-joined amenity texts.
+   * The text is in `title`, or in `value` for the "-" features (`title: null`).
+   * Dimensions (pitch / width / recline) live in `seat.measurements`.
    */
   featuresLabel(seat: ISeatData): string {
-    const loc = this._locale();
-    const features: ISeatFeature[] = (seat.features || []).filter(f => f.value == null);
-    if (!features.length) return '—';
-    const titles = features
-      .map(f => {
-        if (f.key && loc[f.key]) return loc[f.key];
-        return f.title ?? '';
-      })
-      .filter(t => t.length > 0);
+    const titles = (seat.features || []).map(f => f.title || f.value).filter(t => !!t && t !== true);
     return titles.length ? titles.join(', ') : '—';
   }
 
@@ -172,6 +181,12 @@ export class JetsSeatListComponent {
     return this.selectLabel;
   }
 
+  /** The disabled reason goes into the accessible name, like in the React lib. */
+  selectAriaLabel(seat: ISeatData): string | null {
+    const reason = this.selectDisabledReason?.(seat);
+    return reason ? `${this.selectButtonLabel(seat)}, ${reason}` : null;
+  }
+
   // ─── Locale facades for the template ────────────────────────────────────
 
   get loc(): Record<string, string> {
@@ -191,6 +206,14 @@ export class JetsSeatListComponent {
 
   get filterAisleLabel(): string {
     return this.loc['filterAisle'] || this.loc['seatPositionAisle']?.replace(/^./, c => c.toUpperCase()) || 'Aisle';
+  }
+
+  get deckFilterLabel(): string {
+    return this.loc['deck'] || 'Deck';
+  }
+
+  get allDecksLabel(): string {
+    return this.loc['allDecks'] || 'All decks';
   }
 
   /** Label for the position dropdown (replaces the window / aisle checkboxes). */
@@ -255,8 +278,8 @@ export class JetsSeatListComponent {
   }
 
   /**
-   * The Select button is disabled when there is no passenger queued AND the
-   * seat does not already belong to one (i.e. the click would be a no-op).
+   * The Select button is disabled when the seat is free and cannot be given to the
+   * next passenger: nobody is queued, or `selectDisabledReason` says no.
    * Exposed publicly so the template can read it inside `[disabled]`.
    */
   isSelectDisabled(seat: ISeatData): boolean {
@@ -274,6 +297,7 @@ export class JetsSeatListComponent {
   }
 
   private _matchesFilters(entry: ISeatRow): boolean {
+    if (this.deckFilter !== 'all' && String(entry.deckIndex) !== this.deckFilter) return false;
     if (this.positionFilter === 'window' && entry.position !== 'window') return false;
     if (this.positionFilter === 'aisle' && entry.position !== 'aisle') return false;
     if (this.filterExtraLegroom && !this._hasExtraLegroom(entry.seat)) return false;
@@ -345,7 +369,7 @@ export class JetsSeatListComponent {
   private _isSelectDisabled(seat: ISeatData): boolean {
     if (seat.passenger) return false;
     if (this.isUnavailable(seat)) return true;
-    if (this.isSelectAvailable) return false;
-    return true;
+    if (this.selectDisabledReason) return this.selectDisabledReason(seat) !== null;
+    return !this.isSelectAvailable;
   }
 }
