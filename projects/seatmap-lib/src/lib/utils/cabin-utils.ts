@@ -1,5 +1,6 @@
 import { IDeckData, IRowData } from '../types';
 import { SEAT_SIZE_BY_TYPE, DEFAULT_SEAT_TYPE, LOCALES_MAP, CLASS_CODE_MAP } from '../constants';
+import { getDeckSpacingPx, getDeckTopPadding } from './deck-layout';
 
 /**
  * Collect unique cabin classes from deck content.
@@ -176,22 +177,9 @@ export function filterDeckByCabin(deck: IDeckData, cabinClass: string): IDeckDat
 
 /**
  * Wing top-adjust for a cabin sub-deck (no deck title shown).
+ * Pass the same `deckHeightSpacing` as in the deck's `colorTheme`; without it
+ * the deck has its default 4px padding.
  */
-export function getCabinSubDeckWingTopAdjust(subDeck: IDeckData): number {
-  const scale = subDeck.scale ?? 1;
-  let minOffset = 0;
-  const extras = subDeck.extras;
-  if (extras?.bulks) {
-    for (const b of extras.bulks) {
-      if (b.topOffset != null && b.topOffset < minOffset) minOffset = b.topOffset;
-    }
-  }
-  if (extras?.exits) {
-    for (const e of extras.exits) {
-      if (e.topOffset != null && e.topOffset < minOffset) minOffset = e.topOffset;
-    }
-  }
-  const absMin = minOffset < 0 ? -minOffset : 0;
-  const deckTopPadding = (absMin + 120) * scale;
-  return 4 + deckTopPadding;
+export function getCabinSubDeckWingTopAdjust(subDeck: IDeckData, deckHeightSpacing?: number): number {
+  return (getDeckSpacingPx(deckHeightSpacing, subDeck.scale ?? 1) ?? 4) + getDeckTopPadding(subDeck);
 }

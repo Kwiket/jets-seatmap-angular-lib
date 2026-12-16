@@ -51,6 +51,7 @@ import {
 } from '../../constants';
 import { getWcagFlags, TResolvedWcagFlags } from '../../utils/wcag-flags';
 import { getNativeRowHeight } from '../../utils/cabin-utils';
+import { DECK_TITLE_HEIGHT, getDeckSpacingPx, getDeckTopPadding } from '../../utils/deck-layout';
 import { calculateMapSize } from '../../utils/map-size';
 import { getEnvironmentInfo } from '../../services/environment.service';
 import {
@@ -251,7 +252,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // avoids rebuilding every seat on every tick).
     const rawTheme = this.config?.colorTheme;
     if (!this._mergedThemeComputed || this._mergedThemeKey !== rawTheme) {
-      this._mergedThemeValue = JetsSeatMapPreparerService.mergeColorThemeWithConstraints(rawTheme);
+      const merged = JetsSeatMapPreparerService.mergeColorThemeWithConstraints(rawTheme);
+      // The one structural default set here: like in React, "not set" is 200 and `0` is 0.
+      this._mergedThemeValue = {
+        ...merged,
+        deckHeightSpacing: merged.deckHeightSpacing ?? DEFAULT_COLOR_THEME.deckHeightSpacing,
+      };
       this._mergedThemeKey = rawTheme;
       this._mergedThemeComputed = true;
     }
@@ -663,12 +669,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const rows = deck.rows;
     if (!rows.length) return null;
 
-    // wi.topOffset is in React's adjusted coordinate space which includes
-    // DEFAULT_DECK_TITLE_HEIGHT(80) + DEFAULT_INDEX_ROW_HEIGHT(120) = 200
-    // native units. Angular handles these offsets separately, so subtract
-    // React's offset to avoid double-counting.
-    const REACT_FIRST_ELEMENT_OFFSET = 80 + 120;
-    const adjustedTopOffset = wi.topOffset - REACT_FIRST_ELEMENT_OFFSET;
+    // wi.topOffset counts from the first row. React moves the rows down by
+    // deckHeightSpacing, but not the wings.
+    const adjustedTopOffset = wi.topOffset - Math.max(0, this.resolvedConfig.colorTheme?.deckHeightSpacing ?? 0);
 
     const firstRowOffset = rows[0].topOffset ?? 0;
     const wingStart = firstRowOffset + adjustedTopOffset;
@@ -698,41 +701,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     };
   }
 
-  /**
-   * Wing topAdjust from the deck-wrapper top.
-   * Computes wing pixel position by walking rows and accumulating flow positions
-   * (same Math.round rounding as jets-row margin-top), then interpolating the
-   * wing's native start offset within the row flow grid. This avoids drift
-   * between the flow-layout rows and the absolutely-positioned wing.
-   */
+  /** Distance (px) from the top of the deck to its first row: spacing + title + top padding. */
   getDeckWingTopAdjust(deck: IDeckData): number {
+    if (!deck.rows.length) return 0;
+
     const scale = deck.scale ?? 1;
-    const rows = deck.rows;
-    if (!rows.length) return 0;
-
-    // Title height (matches .jets-deck__title min-height)
-    const titleHeight = this.showDeckNumbers ? 60 : 0;
-
-    // Deck top padding (same as JetsDeckComponent.deckTopPadding)
-    let minOffset = 0;
-    const extras = deck.extras;
-    if (extras?.bulks) {
-      for (const b of extras.bulks) {
-        if (b.topOffset != null && b.topOffset < minOffset) minOffset = b.topOffset;
-      }
-    }
-    if (extras?.exits) {
-      for (const e of extras.exits) {
-        if (e.topOffset != null && e.topOffset < minOffset) minOffset = e.topOffset;
-      }
-    }
-    const absMin = minOffset < 0 ? -minOffset : 0;
-    const deckTopPadding = (absMin + 120) * scale;
-
-    // Wing component computes: scaledTop = Math.round(topOffset * scale) + topAdjust
-    // topOffset is already adjusted (200-unit correction) by getDeckWingsInfo().
-    // topAdjust accounts for structural offsets: title + deck CSS padding + deckTopPadding.
-    return titleHeight + 4 + deckTopPadding;
+    const spacing = getDeckSpacingPx(this.resolvedConfig.colorTheme?.deckHeightSpacing, scale) ?? 0;
+    const title = this.showDeckNumbers ? DECK_TITLE_HEIGHT * scale : 0;
+    return spacing + title + getDeckTopPadding(deck);
   }
 
   ngOnInit(): void {

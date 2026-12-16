@@ -501,7 +501,7 @@ const FIELD_CASES: FieldCase[] = [
   // deckHeightSpacing pads the top/bottom of `.jets-deck` (native px scaled by
   // deck scale). BASELINE_THEME already sets 100; this case bumps it to 200,
   // so paddingTop ≈ 200*scale (~49 at the demo's ~0.247 scale) — comfortably
-  // above the 4px CSS default and the ~25 px baseline shoulder. The screenshot
+  // above the ~25 px baseline shoulder. The screenshot
   // picks up the shift; the verify pins the binding at the DOM level so a
   // silent regression can't slip through.
   {
