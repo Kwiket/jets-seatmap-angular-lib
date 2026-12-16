@@ -398,8 +398,9 @@ interface IConfig {
 
 type TUnits = 'metric' | 'imperials';
 type TLang =
-  | 'EN' | 'RU' | 'CN' | 'DE' | 'FR' | 'ES' | 'IT' | 'PT' | 'PT-BR'
-  | 'AR' | 'JA' | 'KO' | 'TR' | 'NL' | 'PL' | 'CS' | 'UK' | 'VI';
+  | 'EN' | 'RU' | 'CN' | 'DE' | 'FR' | 'FR-CA' | 'ES' | 'IT' | 'PT' | 'PT-BR'
+  | 'AR' | 'JA' | 'KO' | 'TR' | 'NL' | 'PL' | 'CS' | 'UK' | 'VI'
+  | 'BG' | 'DA' | 'EL' | 'ET' | 'HE' | 'HU' | 'ID' | 'LT' | 'LV' | 'NO' | 'RO' | 'SV';
 ```
 
 `lang` is not case-sensitive (`'de'` = `'DE'`). An unknown value falls back to `EN`.

@@ -367,7 +367,8 @@ describe('JetsSeatMapApiService', () => {
     ['EN', 'EN'],
     ['de', 'DE'],
     ['pt-br', 'PT-BR'],
-    ['DA', 'DA'], // known to the API, no built-in texts in this lib
+    ['da', 'DA'],
+    ['IW', 'IW'], // known to the API, no built-in texts in this lib
     ['XX', 'EN'],
     ['', 'EN'],
     [undefined, 'EN'],

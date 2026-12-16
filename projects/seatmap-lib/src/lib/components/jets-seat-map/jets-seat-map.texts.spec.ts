@@ -98,11 +98,19 @@ describe('JetsSeatMapComponent · texts like the React lib', () => {
 
   it.each([
     ['de', 'Sitzplan'],
-    ['DA', 'Seat map'], // known to the API, no built-in texts
+    ['da', 'Sædeoversigt'],
+    ['IW', 'Seat map'], // known to the API, no built-in texts
     ['xx', 'Seat map'],
   ])('lang %s gives the heading "%s"', async (lang, heading) => {
     const el = await setup(lang);
     expect(text(el, '.jets-seat-map__heading')).toBe(heading);
+  });
+
+  it('gives the legend labels in the language of the map', async () => {
+    await setup('sv');
+    const component = fixture.componentInstance;
+    component.availability = [{ label: '*', price: 0, currency: 'USD' }];
+    expect(component.legendItems.map(item => item.label)).toEqual(['Ledig', 'Ej tillgänglig', 'Vald']);
   });
 
   it('loads again only when the language really changes', async () => {

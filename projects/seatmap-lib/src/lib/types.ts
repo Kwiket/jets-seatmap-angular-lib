@@ -20,7 +20,19 @@ export type TLang =
   | 'PL'
   | 'CS'
   | 'UK'
-  | 'VI';
+  | 'VI'
+  | 'BG'
+  | 'DA'
+  | 'EL'
+  | 'ET'
+  | 'HE'
+  | 'HU'
+  | 'ID'
+  | 'LT'
+  | 'LV'
+  | 'NO'
+  | 'RO'
+  | 'SV';
 export type TUnits = 'metric' | 'imperials';
 
 // ─── Seat types ───────────────────────────────────────────────────────────────
