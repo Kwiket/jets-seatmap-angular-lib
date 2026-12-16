@@ -45,6 +45,12 @@ describe('JetsNotInitComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent ?? '').not.toBe('');
   });
 
+  it('should show the English text in a language without its own loading text', () => {
+    component.lang = 'SV';
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent?.trim()).toBe('Loading seat map...');
+  });
+
   it('spins the spinner only when reduced motion is not requested, like the React lib', () => {
     fixture.detectChanges();
     const css = Array.from(document.querySelectorAll('style'))

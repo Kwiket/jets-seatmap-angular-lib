@@ -76,7 +76,57 @@ describe('SEAT_FEATURES_ICONS', () => {
 
 describe('LOCALES_MAP', () => {
   const REACT_KEYS = [
+    'F',
+    'B',
+    'P',
+    'E',
+    'ADT',
+    'audio_video_ondemand',
+    'audioVideo',
+    'babyBassinet',
+    'bassinet',
+    'bluetooth',
+    'cancel',
+    'CHD',
+    'deck',
+    'doNotRecline',
+    'extraLegroom',
+    'getColdByExit',
+    'INF',
+    'invertedSeat',
+    'limitedOverheadStorage',
+    'limitedRecline',
+    'misalignedWindow',
+    'nearGalley',
+    'nearLavatory',
+    'nearStairs',
+    'noFloorStorage',
+    'noOverheadStorage',
+    'noWindow',
+    'personalTvInArmrest',
+    'passenger',
+    'pitch',
+    'power',
+    'powerPlug',
+    'prereclinedSeat',
+    'recline',
+    'reservedCrewSeat',
+    'restrictedLegroom',
+    'select',
+    'seatRestrictions',
     'noPassengerToSelect',
+    'standardSeat',
+    'storageBoxBetweenWall',
+    'trayTableInArmrest',
+    'unselect',
+    'usbPlug',
+    'usbPowerPlug',
+    'width',
+    'wifi_enabled',
+    'wifiEnabled',
+    'wingInWindow',
+    'narrower',
+    'exitRow',
     'extraRoomSideStorage',
     'nearBassinetLocation',
     'noisyPlace',
@@ -87,8 +137,30 @@ describe('LOCALES_MAP', () => {
     'additionalStorage',
     'minibar',
     'rowConvertsToBed',
+    'seatPositionWindow',
+    'seatPositionAisle',
+    'seatPositionMiddle',
+    'seatExtraLegroom',
+    'seatExitRow',
+    'seatAvailable',
+    'seatUnavailable',
+    'seatSelected',
+    'seatSelectedFor',
+    'seatRestrictedFor',
+    'close',
+    'moveToSeat',
     'movedToSeat',
     'seatCleared',
+    'gridLabel',
+    'allSeats',
+    'row',
+    'seat',
+    'cabin',
+    'position',
+    'features',
+    'price',
+    'status',
+    'action',
     'skipSeatMap',
     'switchDeck',
     'filterWindow',
@@ -102,16 +174,25 @@ describe('LOCALES_MAP', () => {
     'sortByRow',
     'sortByPriceAsc',
     'sortByPriceDesc',
+    'free',
+    'unavailable',
     'viewAsList',
     'viewAsMap',
   ];
+  // Read by this lib only; each has a React text with the same meaning.
+  const OWN_KEYS = ['first', 'business', 'premium', 'economy', 'available', 'selected', 'wifi', 'entertainment'];
 
-  it('should have the 19 languages', () => {
-    expect(Object.keys(LOCALES_MAP)).toHaveLength(19);
+  it('should have the 31 languages of the React lib', () => {
+    expect(Object.keys(LOCALES_MAP)).toHaveLength(31);
   });
 
   it.each(Object.keys(LOCALES_MAP))('should have a text for every React lib key in %s', lang => {
     const missing = REACT_KEYS.filter(key => !LOCALES_MAP[lang][key]);
+    expect(missing).toEqual([]);
+  });
+
+  it.each(Object.keys(LOCALES_MAP))('should have a text for every key only this lib reads in %s', lang => {
+    const missing = OWN_KEYS.filter(key => !LOCALES_MAP[lang][key]);
     expect(missing).toEqual([]);
   });
 });
@@ -137,6 +218,18 @@ const REACT_TEXTS: Record<string, Record<string, string>> = {
   CS: { noFloorStorage: 'Odkládání na podlahu není povoleno' },
   UK: { noFloorStorage: 'Зберігання на підлозі заборонено' },
   VI: { noFloorStorage: 'Không được để hành lý dưới sàn', unavailable: 'Không khả dụng' },
+  BG: { noFloorStorage: 'Не се допуска багаж на пода', free: 'безплатно' },
+  DA: { noFloorStorage: 'Ingen opbevaring på gulvet', free: 'gratis' },
+  EL: { noFloorStorage: 'Δεν επιτρέπεται αποσκευή στο δάπεδο', free: 'δωρεάν' },
+  ET: { noFloorStorage: 'Pagasi hoidmine põrandal pole lubatud', free: 'tasuta' },
+  HE: { noFloorStorage: 'אין אפשרות לאחסון על הרצפה', free: 'ללא תשלום' },
+  HU: { noFloorStorage: 'A padlón nem tárolható csomag', free: 'ingyenes' },
+  ID: { noFloorStorage: 'Penyimpanan di lantai tidak diizinkan', free: 'gratis' },
+  LT: { noFloorStorage: 'Bagažo ant grindų laikyti negalima', free: 'nemokamai' },
+  LV: { noFloorStorage: 'Bagāžu uz grīdas novietot nedrīkst', free: 'bez maksas' },
+  NO: { noFloorStorage: 'Ingen oppbevaring på gulvet', free: 'gratis' },
+  RO: { noFloorStorage: 'Depozitarea pe podea nu este permisă', free: 'gratuit' },
+  SV: { noFloorStorage: 'Ingen förvaring på golvet', free: 'gratis' },
 };
 
 describe('LOCALES_MAP texts', () => {
