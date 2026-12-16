@@ -252,7 +252,7 @@ describe('JetsSeatMapService', () => {
         );
         const seat = result[0].rows[0].seats[0];
         expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
-        expect(seat.passenger).toBeUndefined();
+        expect(seat.passenger).toBeNull();
       });
     });
 
@@ -272,7 +272,7 @@ describe('JetsSeatMapService', () => {
         expect(out.status).toBe(ENTITY_STATUS_MAP.unavailable);
         expect(out.price).toBeUndefined();
         expect(out.currency).toBeUndefined();
-        expect(out.passenger).toBeUndefined();
+        expect(out.passenger).toBeNull();
         expect(out.passengerTypes).toEqual(['ADT', 'CHD', 'INF']);
         expect(out.additionalProps).toBeUndefined();
         expect(out.color).toBe(DEFAULT_COLOR_THEME.seatUnavailableColor);
@@ -497,7 +497,7 @@ describe('JetsSeatMapService', () => {
       const seat = makeSeat({ status: ENTITY_STATUS_MAP.selected, passenger: makePassenger() });
       const result = service.setPassengersHandler([makeDeck([seat])], []);
       expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
-      expect(result[0].rows[0].seats[0].passenger).toBeUndefined();
+      expect(result[0].rows[0].seats[0].passenger).toBeNull();
     });
 
     it('should make a selected seat available when no passenger holds it any more', () => {
@@ -506,7 +506,7 @@ describe('JetsSeatMapService', () => {
 
       const result = service.setPassengersHandler([makeDeck([seat])], [passenger]);
       expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
-      expect(result[0].rows[0].seats[0].passenger).toBeUndefined();
+      expect(result[0].rows[0].seats[0].passenger).toBeNull();
     });
 
     it('should not put a passenger on an unavailable seat', () => {
@@ -545,7 +545,7 @@ describe('JetsSeatMapService', () => {
 
       const result = clearPassengerSeatsOnUnavailable(content, [p1, p2, p3]);
 
-      expect(result[0].seat).toBeUndefined();
+      expect(result[0].seat).toBeNull();
       expect(result[1]).toBe(p2);
       expect(result[2]).toBe(p3);
       expect(p1.seat?.seatLabel).toBe('1a');
@@ -622,9 +622,9 @@ describe('JetsSeatMapService', () => {
 
       const result = service.unselectSeatHandler(content, seat, passengers);
 
-      expect(result.passengers[0].seat).toBeUndefined();
+      expect(result.passengers[0].seat).toBeNull();
       expect(result.data[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
-      expect(result.data[0].rows[0].seats[0].passenger).toBeUndefined();
+      expect(result.data[0].rows[0].seats[0].passenger).toBeNull();
     });
 
     it('should not modify other passengers', () => {
@@ -634,7 +634,7 @@ describe('JetsSeatMapService', () => {
       const p2 = makePassenger({ id: 'p2', seat: { price: 30, seatLabel: '8D' } });
 
       const result = service.unselectSeatHandler(content, seat, [p1, p2]);
-      expect(result.passengers[0].seat).toBeUndefined();
+      expect(result.passengers[0].seat).toBeNull();
       expect(result.passengers[1].seat?.seatLabel).toBe('8D');
     });
   });

@@ -43,6 +43,7 @@ import {
   DEFAULT_LANG,
   DEFAULT_SEAT_MAP_WIDTH,
   DEFAULT_UNITS,
+  ENTITY_STATUS_MAP,
   LEGACY_COLOR_THEME,
   LOCALES_MAP,
   SCALE_TYPES,
@@ -52,7 +53,11 @@ import { getWcagFlags, TResolvedWcagFlags } from '../../utils/wcag-flags';
 import { getNativeRowHeight } from '../../utils/cabin-utils';
 import { calculateMapSize } from '../../utils/map-size';
 import { getEnvironmentInfo } from '../../services/environment.service';
-import { JetsSeatMapService, clearPassengerSeatsOnUnavailable } from '../../services/jets-seat-map.service';
+import {
+  JetsSeatMapService,
+  clearPassengerSeatsOnUnavailable,
+  getEventPrice,
+} from '../../services/jets-seat-map.service';
 import { SeatGridNavigationService, ICellPos } from '../../services/seat-grid-navigation.service';
 import { JetsSeatMapPreparerService } from '../../services/jets-seat-map-preparer.service';
 import { JetsDeckComponent } from '../jets-deck/jets-deck.component';
@@ -1376,7 +1381,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   onSeatMouseEnter(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
-    this.seatMouseEnter.emit(payload);
+    if (this._isInteractiveSeat(payload.seat)) this.seatMouseEnter.emit(payload);
 
     // tooltipOnHover: show tooltip on hover (non-touch devices only).
     // Mirrors React's JetsSeat.js, where mouseEnter goes straight through
@@ -1409,6 +1414,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this.seatMouseLeave.emit({ seat: this._prepareSeatForEmit(seat), element, event });
 
     if (getEnvironmentInfo().isTouchDevice) return;
+    // An unavailable seat opened no tooltip: nothing to close.
+    if (!this.activeTooltip && !this._isInteractiveSeat(seat)) return;
     this.onTooltipClose();
   }
 
@@ -1438,9 +1445,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const shouldSelectOnClick = !!cfg.tooltipOnHover && !getEnvironmentInfo().isTouchDevice;
 
     if (shouldSelectOnClick) {
-      // A seat that is not interactive only reaches here with grid semantics
-      // off (see JetsSeatComponent.onClick); in hover mode it stays a no-op.
-      if (!this._isInteractiveSeat(seat)) return;
       if (cfg.externalPassengerManagement) {
         // React-parity payload contract: route through _prepareSeatForEmit so
         // integrators receive the same enriched shape that tooltipRequested
@@ -1448,6 +1452,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         this.seatMouseClick.emit({ seat: this._prepareSeatForEmit(seat), element, event });
         return;
       }
+      // A seat that is not interactive only reaches here with grid semantics
+      // off (see JetsSeatComponent.onClick). It can not be selected: React sends
+      // `seatSelected` here although nobody gets the seat, we send nothing.
+      if (!this._isInteractiveSeat(seat)) return;
       // Built-in passenger management. Mirrors React's SeatMap.js:311-321:
       // an occupied seat unselects (unless the occupant is readOnly), an empty
       // seat selects if there's a compatible next passenger waiting. No
@@ -1532,11 +1540,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    *
    *   - `label`     ← `number`
    *   - `classType` ← `CLASS_CODE_MAP[classCode]` (full word, e.g. 'Business')
-   *   - `priceValue` ← raw numeric price
-   *   - `price`     ← formatted '${currency} ${priceValue}' string
-   *   - `features[].title` and `features[].value` are coerced to strings so
-   *     negative amenities (which carry `title: null` internally) still satisfy
-   *     `ISeatFeature.{ title: string, value: string }` in the public type.
+   *   - `price`, `priceValue`, `currency` ← see `getEventPrice`
+   *   - `passenger` ← the entry of the passenger list, so it has its `seat`
+   *   - plus / minus features and `additionalProps`: `title: null`, the text in
+   *     `value`. Only the event data: the tooltip and the list read the seat itself.
    *
    * Stripped: `id`, `topOffset`, `leftOffset`, `size`, `number`, `cabinTitle`
    * — layout-only or renamed fields not part of the public contract.
@@ -1553,8 +1560,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       classCode,
       color,
       originalColor,
-      price,
-      currency,
+      price: _pr,
+      currency: _cu,
+      passenger,
       features,
       measurements,
       ...rest
@@ -1579,17 +1587,15 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const theme = this.resolvedConfig.colorTheme ?? {};
     const resolvedColor = color ?? originalColor ?? theme.seatAvailableColor ?? DEFAULT_COLOR_THEME.seatAvailableColor;
 
-    // React-parity feature shape: `title` stays as the localized category
-    // label, `value` stays as either the raw API summary (string) or the
-    // existence flag (`true`). Negative amenities carry `title: null`
-    // internally — collapse those onto `value` so the public ISeatFeature
-    // still has a non-null title, but leave positive amenities' `value`
-    // untouched (don't coerce `true` → `"true"`).
-    const normalizeFeature = (f: ISeatFeature): ISeatFeature =>
-      f.title == null ? { ...f, title: typeof f.value === 'string' ? f.value : '' } : f;
+    // React parity (data-preparer.js `_prepareSeatFeatures`): a feature without an
+    // own text has `title: null` and its name in `value`.
+    const toEventFeature = (f: ISeatFeature): ISeatFeature =>
+      f.value === true ? { ...f, title: null, value: f.title } : f;
 
-    const numericPrice = typeof price === 'number' ? price : undefined;
-    const priceStr = numericPrice != null ? `${currency ?? ''}${currency ? ' ' : ''}${numericPrice}` : undefined;
+    const eventPrice = getEventPrice(seat, this.resolvedConfig.currencySign);
+    const holder = passenger && (this.passengersList.find(p => p.id === passenger.id) ?? passenger);
+    // React parity (service.js `setPassengersHandler`): the price of the passenger wins.
+    const passengerPrice = seat.status === ENTITY_STATUS_MAP.selected ? holder?.seat?.price : undefined;
 
     // React-parity: when the API/availability don't restrict the seat, fall
     // back to DEFAULT_SEAT_PASSENGER_TYPES (`['ADT', 'CHD', 'INF']`) — see
@@ -1603,16 +1609,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       classType: classTypeFull,
       color: resolvedColor,
       originalColor: originalColor ?? resolvedColor,
-      currency,
-      // `price` becomes the formatted string (the public type is
-      // `number | string`); `priceValue` carries the raw number for arithmetic.
-      price: priceStr,
-      priceValue: numericPrice,
+      ...eventPrice,
+      price: passengerPrice || eventPrice.price,
+      passenger: holder,
       passengerTypes,
       rotation: emittedRotation,
-      features: (features ?? []).map(normalizeFeature),
-      measurements: (measurements ?? []).map(normalizeFeature),
-      additionalProps: ((rest as ISeatData).additionalProps ?? []).map(normalizeFeature),
+      features: (features ?? []).map(toEventFeature),
+      measurements: measurements ?? [],
+      additionalProps: ((rest as ISeatData).additionalProps ?? []).map(f => ({ ...f, title: f.title || null })),
     };
 
     // Strip any remaining undefined-valued keys so the payload only carries
@@ -1630,7 +1634,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // (commit 10 owns the tooltip restriction-reasoning flow and will expose
     //  a hook here so we can route the reason through LiveAnnouncer).
     const nextPassenger = this.seatmapService.getNextPassenger(this.passengersList);
-    const { data, passengers } = this.seatmapService.selectSeatHandler(this.content, seat, this.passengersList);
+    const { data, passengers } = this.seatmapService.selectSeatHandler(
+      this.content,
+      seat,
+      this.passengersList,
+      this.resolvedConfig.currencySign
+    );
     this.content = data;
     this.passengersList = passengers;
     this.activeTooltip = null;

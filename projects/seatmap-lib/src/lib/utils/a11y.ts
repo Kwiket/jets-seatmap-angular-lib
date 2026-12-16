@@ -177,7 +177,7 @@ function hasExitRow(seat: ISeatData): boolean {
   return hasFeatureMatching(seat, f => f.key === 'exitRow' || f.title === 'Exit row');
 }
 
-function passengerLabel(p?: IPassenger): string {
+function passengerLabel(p?: IPassenger | null): string {
   if (!p) return '';
   return p.passengerLabel?.trim() || p.abbr?.trim() || '';
 }

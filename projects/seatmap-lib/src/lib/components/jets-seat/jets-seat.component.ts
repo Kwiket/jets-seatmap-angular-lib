@@ -519,14 +519,13 @@ export class JetsSeatComponent implements OnChanges {
   }
 
   onMouseEnter(event: Event): void {
-    if (this.ariaDisabled === true) return;
-    if (!this._isInteractive()) return;
+    // React parity (JetsSeat.js): also for a seat that is not available.
+    if (this.data.type !== ENTITY_TYPE_MAP.seat) return;
     this.seatMouseEnter.emit({ seat: this.data, element: this.seatEl.nativeElement, event });
   }
 
   onMouseLeave(event: Event): void {
-    if (this.ariaDisabled === true) return;
-    if (!this._isInteractive()) return;
+    if (this.data.type !== ENTITY_TYPE_MAP.seat) return;
     this.seatMouseLeave.emit({ seat: this.data, element: this.seatEl.nativeElement, event });
   }
 

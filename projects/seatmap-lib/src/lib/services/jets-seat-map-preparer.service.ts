@@ -356,6 +356,8 @@ export class JetsSeatMapPreparerService {
         s.color ??
         undefined;
       return {
+        // React parity (data-preparer.js `_prepareSeat`): the API fields stay on the seat.
+        ...s,
         id: `seat-${rowIndex}-${i}`,
         uniqId: genFeatureId(),
         letter,
@@ -854,6 +856,8 @@ export class JetsSeatMapPreparerService {
         seatApiColor ??
         undefined;
       return {
+        // React parity (data-preparer.js `_prepareSeat`): the API fields stay on the seat.
+        ...newSeat,
         id: `seat-${rowIndex}-${i}`,
         uniqId: genFeatureId(),
         letter,

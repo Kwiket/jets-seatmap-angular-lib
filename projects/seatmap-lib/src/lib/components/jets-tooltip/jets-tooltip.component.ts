@@ -377,9 +377,13 @@ export class JetsTooltipComponent implements AfterViewInit {
   /**
    * React parity (service.js:150): a price the host passes in
    * `passenger.seat.price` is shown as is in the header of the held seat.
+   * The "<currency> 0" the map itself sends for a seat without a price is not shown.
    */
   get hostPrice(): string | number | undefined {
-    return this.data?.seat?.passenger?.seat?.price || undefined;
+    const seat = this.data?.seat;
+    const held = seat?.passenger?.seat;
+    if (seat?.price == null && held?.priceValue === 0 && held.price === `${held.currency} 0`) return undefined;
+    return held?.price || undefined;
   }
 
   get restrictionsLabel(): string {
