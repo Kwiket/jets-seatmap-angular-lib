@@ -65,6 +65,61 @@ describe('JetsDeckComponent', () => {
     expect(text).toContain('Upper');
   });
 
+  describe('height', () => {
+    const el = (selector: string) => (fixture.nativeElement as HTMLElement).querySelector(selector) as HTMLElement;
+
+    /** Two rows 400 units apart at scale 0.5: body = 60 (top padding) + 200 + 50 (last row). */
+    function render(deckHeightSpacing?: number, inputs: Partial<JetsDeckComponent> = {}): CSSStyleDeclaration {
+      const deck = makeDeck();
+      deck.scale = 0.5;
+      deck.rows.forEach((row, i) => (row.topOffset = i * 400));
+      Object.assign(component, { deck, colorTheme: { deckHeightSpacing } }, inputs);
+      fixture.detectChanges();
+      return el('.jets-deck').style;
+    }
+
+    it('should be the body plus one spacing, with one spacing of padding above and below', () => {
+      const style = render(100);
+      const body = component.deckBodyMinHeight;
+      expect(body).toBeGreaterThan(200);
+      expect([style.paddingTop, style.paddingBottom, style.height]).toEqual(['50px', '50px', `${body + 50}px`]);
+    });
+
+    it('should leave no space for a spacing of 0', () => {
+      const style = render(0);
+      expect([style.paddingTop, style.paddingBottom]).toEqual(['0px', '0px']);
+      expect(style.height).toBe(`${component.deckBodyMinHeight}px`);
+    });
+
+    it('should keep the default padding and the content height without a spacing', () => {
+      const style = render();
+      expect([style.paddingTop, style.paddingBottom, style.height]).toEqual(['', '', '']);
+    });
+
+    it('should follow the content when its height is not known', () => {
+      expect(render(100, { horizontalCabinTitles: true }).height).toBe('');
+    });
+
+    it('should count a title of 80 units', () => {
+      const style = render(0, { showNumber: true });
+      expect(el('.jets-deck__title').style.height).toBe('40px');
+      expect(style.height).toBe(`${40 + component.deckBodyMinHeight}px`);
+    });
+
+    it('should cover a last-row seat that stands lower than its row', () => {
+      render(0);
+      const body = component.deckBodyMinHeight;
+      component.deck.rows[1].seats[0].topOffset = 100;
+      expect(component.deckBodyMinHeight).toBe(body + 50);
+    });
+
+    it('should count the top padding once on any host page', () => {
+      render(0);
+      expect(getComputedStyle(el('.jets-deck__body')).boxSizing).toBe('border-box');
+      expect(getComputedStyle(el('.jets-deck')).boxSizing).not.toBe('border-box');
+    });
+  });
+
   it('should re-emit seat events upward', () => {
     fixture.detectChanges();
     const clickSpy = vi.fn();

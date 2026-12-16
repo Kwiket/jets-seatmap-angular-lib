@@ -5,6 +5,7 @@ import { JetsRowComponent } from '../jets-row/jets-row.component';
 import { JetsDeckExitComponent } from '../jets-deck-exit/jets-deck-exit.component';
 import { JetsBulkComponent } from '../jets-bulk/jets-bulk.component';
 import { DEFAULT_COLOR_THEME, LOCALES_MAP, SEAT_SIZE_BY_TYPE, DEFAULT_SEAT_TYPE } from '../../constants';
+import { DECK_TITLE_HEIGHT, getDeckSpacingPx, getDeckTopPadding } from '../../utils/deck-layout';
 
 interface ICabinSection {
   title: string;
@@ -26,13 +27,20 @@ interface ICabinSection {
     '[attr.aria-colcount]': 'gridSemantics ? colCount : null',
   },
   template: `
-    <div class="jets-deck" [style.padding-top.px]="deckHeightSpacingPx" [style.padding-bottom.px]="deckHeightSpacingPx">
+    <div
+      class="jets-deck"
+      [style.padding-top.px]="deckHeightSpacingPx"
+      [style.padding-bottom.px]="deckHeightSpacingPx"
+      [style.height.px]="deckHeight"
+    >
       @if (deck.title && showNumber) {
-        <div class="jets-deck__title" [style.color]="titleColor">
+        <div class="jets-deck__title" [style.height.px]="titleHeight" [style.color]="titleColor">
           {{ deck.title }}
         </div>
       } @else if (showNumber && deck.number != null) {
-        <div class="jets-deck__title" [style.color]="titleColor">{{ deckLabel }}: {{ deck.number }}</div>
+        <div class="jets-deck__title" [style.height.px]="titleHeight" [style.color]="titleColor">
+          {{ deckLabel }}: {{ deck.number }}
+        </div>
       }
 
       <div
@@ -133,7 +141,7 @@ interface ICabinSection {
         font-size: 18px;
         font-weight: 700;
         color: #333;
-        min-height: 60px;
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -145,6 +153,8 @@ interface ICabinSection {
         flex-direction: column;
         align-items: center;
         width: 100%;
+        box-sizing: border-box;
+        flex-shrink: 0;
       }
 
       .jets-cabin-label {
@@ -300,48 +310,37 @@ export class JetsDeckComponent {
     return this.deck.scale ?? 1;
   }
 
-  // Opt-in: return null when unset so Angular skips the inline style and the
-  // component CSS padding (4px 0) wins for consumers that don't theme the
-  // value. Mirrors the wingsWidth precedent.
+  // `null` when unset: the CSS padding (4px 0) wins. Inside the seat map the
+  // value is always set (React's default is 200).
   get deckHeightSpacingPx(): number | null {
-    const themed = this.colorTheme?.deckHeightSpacing;
-    if (typeof themed === 'number' && themed > 0) {
-      return Math.round(themed * this.scale);
-    }
-    return null;
+    return getDeckSpacingPx(this.colorTheme?.deckHeightSpacing, this.scale);
+  }
+
+  /** Scaled like in React. A fixed height: on narrow maps the text is higher than the box and must not push the rows. */
+  get titleHeight(): number {
+    return DECK_TITLE_HEIGHT * this.scale;
   }
 
   /**
-   * Top padding (px) on the deck body to create visual space between the
-   * fuselage nose and the first content (exits / bulkheads / rows).
-   *
-   * Mirrors React's offset calculation:
-   *   offset = |minNegativeTopOffset| + DEFAULT_INDEX_ROW_HEIGHT
-   * where DEFAULT_INDEX_ROW_HEIGHT = 120 native units of breathing room.
+   * Deck height (px) like React's `deck-floor`: title + body + one spacing, next
+   * to one spacing of padding above and below. No `box-sizing` is set here, also
+   * like React, so a host page with `border-box` gets the same floor as in React.
+   * `null` (height of the content) when the spacing is unset or the rows do not
+   * have a place of their own.
    */
+  get deckHeight(): number | null {
+    const spacing = this.deckHeightSpacingPx;
+    const rows = this.deck.rows;
+    if (spacing == null || this.horizontalCabinTitles || !rows.length || rows.some(r => r.topOffset == null)) {
+      return null;
+    }
+    const hasTitle = this.showNumber && (!!this.deck.title || this.deck.number != null);
+    return (hasTitle ? this.titleHeight : 0) + this.deckBodyMinHeight + spacing;
+  }
+
+  /** Top padding (px) of the deck body: space between the nose and the first row. */
   get deckTopPadding(): number {
-    // Find the minimum topOffset across all deck elements (bulks, exits).
-    // React's _getFirstElementDeckOffset starts the reduce at 0, so only
-    // negative values matter.
-    let minOffset = 0;
-
-    const extras = this.deck.extras;
-    if (extras?.bulks) {
-      for (const b of extras.bulks) {
-        if (b.topOffset != null && b.topOffset < minOffset) minOffset = b.topOffset;
-      }
-    }
-    if (extras?.exits) {
-      for (const e of extras.exits) {
-        if (e.topOffset != null && e.topOffset < minOffset) minOffset = e.topOffset;
-      }
-    }
-
-    const absMin = minOffset < 0 ? -minOffset : 0;
-    // 120 = DEFAULT_INDEX_ROW_HEIGHT from React reference
-    const result = (absMin + 120) * this.scale;
-
-    return result;
+    return getDeckTopPadding(this.deck);
   }
 
   /**
@@ -366,9 +365,10 @@ export class JetsDeckComponent {
     const sc = this.scale;
     const padding = this.deckTopPadding;
 
-    // Last row bottom
+    // Last row bottom. Like React, with the seats that stand lower than the row.
     const lastRow = rows[rows.length - 1];
-    let maxBottom = (lastRow.topOffset ?? 0) * sc + padding + this._getRowHeight(lastRow);
+    const lowestSeat = Math.max(0, ...lastRow.seats.map(seat => seat.topOffset ?? 0));
+    let maxBottom = ((lastRow.topOffset ?? 0) + lowestSeat) * sc + padding + this._getRowHeight(lastRow);
 
     // Bulk bottoms
     const bulks = this.deck.extras?.bulks;

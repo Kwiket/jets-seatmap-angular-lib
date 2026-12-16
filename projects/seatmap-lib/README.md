@@ -464,7 +464,7 @@ Full `config`:
     seatMapBackgroundColor: 'white',
 
     deckLabelTitleColor: 'white',
-    deckHeightSpacing: 100,                 // extra space on both ends of a deck
+    deckHeightSpacing: 100,                 // extra space on both ends of a deck, default 200; 0 = none
 
     wingsWidth: 50,
     deckSeparation: 0,
