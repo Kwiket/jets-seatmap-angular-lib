@@ -317,7 +317,7 @@ describe('JetsSeatComponent', () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it('should NOT emit mouse events for unavailable seat', () => {
+    it('should emit mouse events for an unavailable seat (React parity)', () => {
       component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
       fixture.detectChanges();
 
@@ -330,8 +330,8 @@ describe('JetsSeatComponent', () => {
       seatEl.dispatchEvent(new MouseEvent('mouseenter'));
       seatEl.dispatchEvent(new MouseEvent('mouseleave'));
 
-      expect(enterSpy).not.toHaveBeenCalled();
-      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(enterSpy).toHaveBeenCalledTimes(1);
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -716,8 +716,8 @@ describe('JetsSeatComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('does NOT emit mouse events when ariaDisabled=true', () => {
-      component.data = makeSeat({ status: ENTITY_STATUS_MAP.available });
+    it('still emits mouse events when ariaDisabled=true (React parity)', () => {
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
       component.ariaDisabled = true;
       fixture.detectChanges();
 
@@ -730,8 +730,8 @@ describe('JetsSeatComponent', () => {
       btn.dispatchEvent(new MouseEvent('mouseenter'));
       btn.dispatchEvent(new MouseEvent('mouseleave'));
 
-      expect(enterSpy).not.toHaveBeenCalled();
-      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(enterSpy).toHaveBeenCalledTimes(1);
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
     });
   });
 

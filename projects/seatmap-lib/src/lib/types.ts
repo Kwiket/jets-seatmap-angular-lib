@@ -326,8 +326,10 @@ export interface IPassenger {
    *                    only carried a numeric price) keep type-checking.
    *   - `currency`   — the currency sign carried into the formatted `price`.
    *   - `priceValue` — the raw numeric price.
+   *
+   * `null` in the events when the passenger has no seat any more (React parity).
    */
-  seat?: { price?: string | number; seatLabel: string; currency?: string; priceValue?: number };
+  seat?: { price?: string | number; seatLabel: string; currency?: string; priceValue?: number } | null;
   passengerType?: TPassengerType;
   passengerLabel?: string;
   passengerColor?: string;
@@ -420,15 +422,17 @@ export interface ISeatData {
   color?: string;
   originalColor?: string;
   rotation?: TSeatRotation;
-  passenger?: IPassenger;
+  /** `null` (or no key) when nobody holds the seat. */
+  passenger?: IPassenger | null;
   /**
    * Internally the lib treats `price` as a number. On the public emit payload
    * (`tooltipRequested.seat`) it is replaced with the formatted string
    * `${currency} ${priceValue}` (e.g. '$ 29') — see `priceValue` for the
    * raw number. Typed loose so both internal and emit shapes type-check.
+   * `null` in the seat events of an unavailable seat.
    */
-  price?: number | string;
-  /** Raw numeric price exposed on the public emit payload. */
+  price?: number | string | null;
+  /** Raw numeric price, set with `availability`: `0` when the seat has no price. */
   priceValue?: number;
   /** Currency symbol or code (e.g. '$', 'EUR'). */
   currency?: string;
@@ -445,6 +449,12 @@ export interface ISeatData {
   score?: number;
   seatWidth?: number;
   seatHeight?: number;
+  /** Fields of the API seat, as the API sends them. Ready texts are in `measurements`. */
+  pitch?: string | number;
+  width?: string | number;
+  recline?: string | number;
+  additionalFeatures?: Record<string, string>;
+  seatClass?: string;
 }
 
 // ─── Rendered row ─────────────────────────────────────────────────────────────

@@ -718,34 +718,54 @@ interface ITooltipRequestData {
 }
 
 interface ISeatData {
-  id: string;
+  uniqId: string;
+  label: string;              // includes row number and letter
   letter: string;             // letter in the row
-  number?: string;            // includes row number and letter
-  type: 'seat' | 'aisle' | 'empty' | 'index';
+  type: string;               // in most cases just 'seat'
   status: 'available' | 'unavailable' | 'selected' | 'preferred' | 'extra' | 'disabled';
-  size: number;
-  color?: string;
-  originalColor?: string;
-  classType?: string;         // Economy, Business, etc.
-  passenger?: IPassenger;
-  price?: number;
-  currency?: string;
-  features?: ISeatFeature[];      // amenities (wifi, recline, etc.)
-  measurements?: ISeatFeature[];  // pitch, width, recline
-  additionalProps?: ISeatFeature[]; // from Availability
-  passengerTypes?: string[];
+  classCode: string;          // E, B, F, P
+  classType: string;          // Economy, Business, etc.
+  seatType: string;           // "classCode-number", e.g. 'E-3'
+  seatIconType: number;
+  name?: string;
+  rowName?: string;
+  rotation: string;
   score?: number;
-  // …
+  color: string;
+  originalColor: string;
+  passenger?: IPassenger | null;    // who holds the seat, with `passenger.seat`; `null` or no key = nobody
+  passengerTypes: string[];
+  features: ISeatFeature[];         // amenities (wifi, legroom, etc.)
+  measurements: ISeatFeature[];     // pitch, width, recline
+  additionalProps: ISeatFeature[];  // from Availability
+
+  // Only when `availability` is set:
+  price?: string | null;      // `${currency} ${priceValue}`, e.g. 'USD 29'; `null` for an unavailable seat
+  priceValue?: number;        // the price as a number; 0 when the seat has no price
+  currency?: string;          // `config.currencySign` if set, else the currency from `availability`
+
+  // Fields of the API seat, only when the API sends them:
+  pitch?: string;
+  width?: string;
+  recline?: string;
+  additionalFeatures?: Record<string, string>;
 }
 
 interface ISeatFeature {
-  title: string | null;
+  title: string | null;       // `null` for pluses, minuses and `additionalProps`: their text is in `value`
+  value?: string | number | boolean | null;
   icon?: string;              // SVG icon
-  value?: string | number;
   key?: string;               // i18n key ('pitch', 'width', 'recline', …)
-  negative?: boolean;
+  uniqId?: string;
+  cssClass?: string;          // from `additionalProps`
 }
 ```
+
+To show a feature as one text use `value`: 'Extra legroom' has `title: null`. A feature with a `title` has details in `value`
+('Power plug' / 'Power available: AC/USB'). A safe label for every feature is `title || value`.
+
+With `tooltipOnHover: true` the event also comes for **unavailable** seats (the native tooltip does not open for them). In a
+custom tooltip check `seat.status` before you show a Select button.
 
 **Hint:** use [`Element.getBoundingClientRect`](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect)
 to align a custom tooltip to the selected seat.
@@ -760,15 +780,17 @@ Fired when a seat is selected. Provides the updated array of passengers with sea
 ```typescript
 interface IPassenger {
   readonly id: string;
-  seat?: ISeat;
+  seat?: ISeat | null;        // `null` after the seat was unselected or became unavailable
   passengerType?: TPassengerType;
   passengerLabel?: string;
   passengerColor?: string;
 }
 
 interface ISeat {
-  price: number;
   seatLabel: string;
+  price?: string;             // `${currency} ${priceValue}`; no key without `availability`
+  priceValue?: number;
+  currency?: string;          // `config.currencySign` if set
 }
 ```
 
@@ -776,12 +798,13 @@ interface ISeat {
 
 ### <a name="seatunselected"></a> seatUnselected
 
-Fired when a seat is unselected. Provides the updated array of passengers with seat occupancy data.
+Fired when a seat is unselected. Provides the updated array of passengers with seat occupancy data. The passenger who lost the
+seat has `seat: null`; check it with `if (!passenger.seat)`.
 
 ```typescript
 interface IPassenger {
   readonly id: string;
-  seat?: ISeat;
+  seat?: ISeat | null;        // `null` after the seat was unselected or became unavailable
   passengerType?: TPassengerType;
   passengerLabel?: string;
   passengerColor?: string;
@@ -794,7 +817,7 @@ interface IPassenger {
 
 Fired when the cursor leaves the seat boundaries — **only when `tooltipOnHover === true`**. The React parent (see the
 React library's `JetsSeat.js` / `SeatMap.js`) attaches the underlying mouseleave listener only in hover mode, so the
-event is silent in click-tooltip mode. Payload — `ISeatMouseLeaveData`, structurally identical to
+event is silent in click-tooltip mode. It also comes for unavailable seats, but not when the cursor moves into the tooltip. Payload — `ISeatMouseLeaveData`, structurally identical to
 [ tooltipRequested](#-tooltiprequested).
 
 ```typescript
@@ -827,7 +850,8 @@ Triggered when a seat is clicked while `externalPassengerManagement === true && 
 device. The `builtInTooltip` setting is intentionally not part of the contract — when external passenger management
 takes over, clicks become a routing signal to your code rather than to the internal tooltip. Hovering still emits
 [ tooltipRequested](#-tooltiprequested) (so you can render your own hover affordance), and the built-in tooltip stays
-hidden when `builtInTooltip === false`. Payload — `ISeatMouseClickData`, structurally identical to
+hidden when `builtInTooltip === false`. The event also comes for unavailable seats (not with `wcag.gridSemantics`):
+check `seat.status`. Payload — `ISeatMouseClickData`, structurally identical to
 [ tooltipRequested](#-tooltiprequested).
 
 ```typescript

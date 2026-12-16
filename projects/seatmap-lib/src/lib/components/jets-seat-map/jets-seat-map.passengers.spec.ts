@@ -100,8 +100,8 @@ describe('JetsSeatMapComponent: passengers and seat selection', () => {
     set('availability', [AVAILABILITY[1]]);
 
     expect(seat('1A').status).toBe(ENTITY_STATUS_MAP.unavailable);
-    expect(seat('1A').passenger).toBeUndefined();
-    expect(passenger('p1').seat).toBeUndefined();
+    expect(seat('1A').passenger).toBeNull();
+    expect(passenger('p1').seat).toBeNull();
     expect(component.isSelectAvailable).toBe(true);
   });
 
@@ -112,7 +112,7 @@ describe('JetsSeatMapComponent: passengers and seat selection', () => {
     set('passengers', [{ id: 'p1', seat: { seatLabel: '1B' } }]);
 
     expect(seat('1A').status).toBe(ENTITY_STATUS_MAP.available);
-    expect(seat('1A').passenger).toBeUndefined();
+    expect(seat('1A').passenger).toBeNull();
     expect(seat('1B').status).toBe(ENTITY_STATUS_MAP.selected);
   });
 
@@ -131,8 +131,8 @@ describe('JetsSeatMapComponent: passengers and seat selection', () => {
     await load({ availability: [AVAILABILITY[1]], passengers: [{ id: 'p1', seat: { seatLabel: '1A' } }] });
 
     expect(seat('1A').status).toBe(ENTITY_STATUS_MAP.unavailable);
-    expect(passenger('p1').seat).toBeUndefined();
-    expect(spy).toHaveBeenLastCalledWith([expect.not.objectContaining({ seat: expect.anything() })]);
+    expect(passenger('p1').seat).toBeNull();
+    expect(spy).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'p1', seat: null })]);
   });
 
   it('works without a passengers input when availability changes', async () => {
