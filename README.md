@@ -241,6 +241,10 @@ one field, `exitRowsLeft` or `exitRowsRight`, with just 1 exit row number.
 The `availability` input is an array of objects describing which seats are available for passengers. You can pass it
 asynchronously or not pass at all — it is `optional`.
 
+Without `availability` the seats have no price. A passenger without a seat can still select one, in the tooltip and in
+the list view. With no `passengers` the Select button is disabled. `availability: []` makes every seat unavailable.
+If `availability` arrives later, a seat selected before stays selected only when it is listed.
+
 Interface, describing data types:
 
 ```typescript

@@ -237,6 +237,10 @@ one field, `exitRowsLeft` or `exitRowsRight`, with just 1 exit row number.
 The `availability` input is an array of objects describing which seats are available for passengers. You can pass it
 asynchronously or not pass at all — it is `optional`.
 
+Without `availability` the seats have no price. A passenger without a seat can still select one, in the tooltip and in
+the list view. With no `passengers` the Select button is disabled. `availability: []` makes every seat unavailable.
+If `availability` arrives later, a seat selected before stays selected only when it is listed.
+
 Interface, describing data types:
 
 ```typescript
@@ -1009,6 +1013,8 @@ for landmark / page-title / language / authentication concerns (full breakdown i
 - **Alternative semantic `<table>` view** (`config.alternativeView: 'grid' | 'list' | 'auto'`, default `'grid'`)
   for narrow viewports or linear navigation; `'auto'` switches via `matchMedia('(max-width: 480px)')`. This view
   closes WCAG 2.5.8 Target Size by giving every seat a 44×44 row/cell footprint regardless of cabin density.
+  The list keeps `config.width` (never wider than its parent) and drops Features, Position and Cabin, in this order,
+  when it gets narrow.
 - **WCAG-AA-compliant default color theme** — `DEFAULT_COLOR_THEME` (in `constants.ts`) guarantees ≥4.5:1 text
   contrast and ≥3:1 UI / non-text contrast against the seat fills. Consumers passing their own `colorTheme` are
   responsible for their own contrast budget.
