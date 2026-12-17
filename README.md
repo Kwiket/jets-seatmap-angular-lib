@@ -445,6 +445,7 @@ Full `config`:
   currencySign: '$',                        // single-character currency sign
 
   scaleType: 'zoom',                        // 'zoom' | 'scale', Firefox supports 'scale' only
+  partitionGap: 0,                          // Angular: default 0 = bulks as in the API (like React); e.g. 4 = old look, bulks shrunk away from overlapping seats
 
   apiUrl: 'PROVIDED_API_URL',
   apiAppId: 'PROVIDED_APP_ID',

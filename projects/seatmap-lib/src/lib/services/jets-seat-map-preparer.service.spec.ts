@@ -895,6 +895,23 @@ describe('JetsSeatMapPreparerService', () => {
       topOffset,
       seats: [{ letter: 'A', seatNumber: `${topOffset}A`, type: 0, seatType: 0, available: true }],
     });
+    // The trim is off by default (like the React lib); these tests turn it on with the old default gap.
+    const trimConfig: IConfig = { ...baseConfig, partitionGap: 4 };
+
+    it('leaves an overlapped bulk untouched by default, like the React lib', () => {
+      const response: IApiSeatmapResponse = {
+        decks: [
+          {
+            rows: [oneSeatRow(0)],
+            bulks: [{ id: '26', topOffset: 80, height: 50, width: 40 }],
+          },
+        ],
+      };
+      const result = service.prepareContent(response, baseConfig);
+      const bulks = result[0].extras?.bulks ?? [];
+      expect(bulks[0].topOffset).toBe(80);
+      expect(bulks[0].height).toBe(50);
+    });
 
     it('shifts a bulk down when the row above overlaps its top edge', () => {
       // Row bbox [0, 100], bulk bbox [80, 130]. Row.bottom (100) bites 20 into the bulk.
@@ -907,7 +924,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks).toHaveLength(1);
       expect(bulks[0].topOffset).toBe(104);
@@ -925,7 +942,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(100);
       expect(bulks[0].height).toBe(16);
@@ -943,7 +960,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(80);
       expect(bulks[0].height).toBe(50);
@@ -977,7 +994,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(200);
       expect(bulks[0].height).toBe(50);
@@ -995,7 +1012,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulk = result[0].extras?.bulks?.[0];
       expect(bulk?.topOffset).toBe(104);
       // API-space height divides out the same bulkScale that jets-bulk applies at render time,
@@ -1031,7 +1048,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulk = result[0].extras?.bulks?.[0];
       expect(bulk?.topOffset).toBe(1066);
       expect(bulk?.height).toBe(308);

@@ -315,11 +315,12 @@ export interface IConfig {
    * source API places them with overlap. The preparer only adjusts a bulk when
    * it actually overlaps a row — already-spaced layouts pass through untouched.
    *
-   * Default is `4` (≈2–3 px at typical deck scale). Pass `0` to disable the
-   * collision pass and use the raw API coordinates verbatim. Increase to grow
-   * the visible separation between seats and partitions; the algorithm will
-   * silently skip a bulk whose adjustment would shrink it below half its
-   * original height.
+   * Default is `0`: the collision pass is off and bulks use the raw API
+   * coordinates, like the React lib (seats may overlap a bulk, as there).
+   * A value above `0` turns it on: a bulk that overlaps a row is moved / made
+   * smaller so that this gap stays between them (`4` is about 2-3 px at typical deck
+   * scale, the default before). The algorithm silently skips a bulk whose
+   * adjustment would shrink it below 8 units or 20 % of its original height.
    */
   partitionGap?: number;
 }
