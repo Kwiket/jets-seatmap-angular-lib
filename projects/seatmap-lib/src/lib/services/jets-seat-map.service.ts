@@ -425,7 +425,30 @@ export class JetsSeatMapService {
       // x (explicit `left`) instead of the vertical `left: 8px` + arrow. The
       // tooltip lives outside the rotor, so screen-space coords place it
       // correctly and upright. `--horizontal` CSS frees the `right` constraint.
-      return { seat, top, left: seatCenterLeft, nextPassenger, lang: lang as any, openBelow, horizontal: true };
+      // The built-in tooltip measures itself and places itself beside the seat
+      // (see JetsTooltipComponent), so pass the seat box and the map height.
+      // Like the React lib, it prefers the left side when the seat is in the
+      // right half of the element around the map (the map box as a fallback).
+      const outerRect = mapElement.closest('sm-jets-seat-map')?.parentElement?.getBoundingClientRect();
+      const refRect = outerRect?.width ? outerRect : mapRect;
+      const seatTop = seatRect.top - mapRect.top + mapElement.scrollTop;
+      return {
+        seat,
+        top,
+        left: seatCenterLeft,
+        nextPassenger,
+        lang: lang as any,
+        openBelow,
+        horizontal: true,
+        seatBox: {
+          left: seatRect.left - mapRect.left,
+          right: seatRect.right - mapRect.left,
+          top: seatTop,
+          bottom: seatTop + seatRect.height,
+        },
+        mapHeight: mapRect.height,
+        preferLeft: seatRect.left > refRect.left + refRect.width / 2,
+      };
     }
 
     // The tooltip has CSS `left: 8px`, so subtract that offset for the arrow.

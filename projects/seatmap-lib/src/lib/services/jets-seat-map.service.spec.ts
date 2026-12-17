@@ -639,6 +639,68 @@ describe('JetsSeatMapService', () => {
     });
   });
 
+  // calculateTooltipData
+
+  describe('calculateTooltipData', () => {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect;
+
+    // outer element (page) > sm-jets-seat-map > map container; the seat is positioned by its rect only.
+    function setup(seatRect: DOMRect, outerRect = rect(0, 0, 1000, 500)) {
+      const outer = document.createElement('div');
+      const host = document.createElement('sm-jets-seat-map');
+      const map = document.createElement('div');
+      const seat = document.createElement('div');
+      outer.appendChild(host);
+      host.appendChild(map);
+      map.appendChild(seat);
+      document.body.appendChild(outer);
+      outer.getBoundingClientRect = () => outerRect;
+      map.getBoundingClientRect = () => rect(100, 50, 2000, 400);
+      seat.getBoundingClientRect = () => seatRect;
+      return { seat, map, outer };
+    }
+
+    beforeEach(() => vi.stubGlobal('innerHeight', 1000));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    });
+
+    it('vertical: returns only the existing fields (no horizontal data)', () => {
+      const { seat, map } = setup(rect(300, 600, 30, 30));
+      const data = service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', false);
+      expect(data).toEqual({
+        seat: makeSeat(),
+        top: 538,
+        left: 207,
+        nextPassenger: null,
+        lang: 'EN',
+        openBelow: false,
+      });
+    });
+
+    it('horizontal: keeps top / left / openBelow and adds the seat box and map height', () => {
+      const { seat, map } = setup(rect(300, 600, 30, 30));
+      const data = service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', true);
+      expect(data).toMatchObject({ top: 538, left: 215, openBelow: false, horizontal: true, mapHeight: 400 });
+      expect(data.seatBox).toEqual({ left: 200, right: 230, top: 550, bottom: 580 });
+    });
+
+    it('horizontal: prefers the left side only when the seat is past the centre of the element around the map', () => {
+      const left = setup(rect(400, 100, 30, 30));
+      expect(service.calculateTooltipData(makeSeat(), left.seat, left.map, null, 'EN', true).preferLeft).toBe(false);
+      const right = setup(rect(600, 100, 30, 30));
+      expect(service.calculateTooltipData(makeSeat(), right.seat, right.map, null, 'EN', true).preferLeft).toBe(true);
+    });
+
+    it('horizontal: uses the map box when the element around the map has no size', () => {
+      // Map centre is 1100; the zero-size outer box would put every seat past its centre.
+      const { seat, map } = setup(rect(600, 100, 30, 30), rect(0, 0, 0, 0));
+      expect(service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', true).preferLeft).toBe(false);
+    });
+  });
+
   // ─── getNextPassenger ─────────────────────────────────────────────────────
 
   describe('getNextPassenger', () => {

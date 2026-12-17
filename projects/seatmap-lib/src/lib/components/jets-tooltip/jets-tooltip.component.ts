@@ -1,4 +1,5 @@
 import {
+  AfterViewChecked,
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
@@ -69,7 +70,7 @@ let _tooltipDialogUid = 0;
     } @else {
       <div
         class="jets-tooltip"
-        [class.jets-tooltip--below]="!sidePanel && data.openBelow"
+        [class.jets-tooltip--below]="!sidePanel && data.openBelow && !data.horizontal"
         [class.jets-tooltip--side-panel]="sidePanel"
         [class.jets-tooltip--horizontal]="data.horizontal"
         [attr.role]="sidePanel ? 'region' : dialogMode ? 'dialog' : null"
@@ -80,6 +81,7 @@ let _tooltipDialogUid = 0;
         (keydown)="dialogMode ? onDialogKeydown($event) : null"
         [style.top.px]="sidePanel ? null : data.top"
         [style.left.px]="data.horizontal ? data.left : null"
+        [style.max-width.px]="data.horizontal && data.mapHeight ? data.mapHeight * 1.5 : null"
         [style.--arrow-left]="sidePanel ? null : data.left + 'px'"
         [style.font-family]="colorTheme?.fontFamily || null"
         [style.--tooltip-bg]="colorTheme?.tooltipBackgroundColor || null"
@@ -210,7 +212,7 @@ let _tooltipDialogUid = 0;
   `,
   styleUrls: ['./jets-tooltip.component.scss'],
 })
-export class JetsTooltipComponent implements AfterViewInit {
+export class JetsTooltipComponent implements AfterViewInit, AfterViewChecked {
   private sanitizer = inject(DomSanitizer);
   private host: ElementRef<HTMLElement> = inject(ElementRef);
 
@@ -538,6 +540,42 @@ export class JetsTooltipComponent implements AfterViewInit {
   /** React parity: the locale `noPassengerToSelect` text. */
   private buildNoPassengerLeftMessage(): string {
     return this.locale['noPassengerToSelect'];
+  }
+
+  /** Data and size of the last horizontal placement: place again only when one of them changes. */
+  private _placed: { data: ITooltipData; width: number; height: number } | null = null;
+
+  /**
+   * Horizontal layout: place the tooltip beside the seat, like the React lib.
+   * It needs its own rendered size, so it runs after the view is checked and
+   * writes the position straight to the element (no second change detection,
+   * no visible jump). Right of the seat by default; left of the seat when the
+   * seat is in the right half (`preferLeft`) and the tooltip fits there. Top:
+   * 2.5% of the map height, moved down only as far as needed to keep the
+   * tooltip's bottom 16px below the seat top. The arrow points at the seat.
+   */
+  ngAfterViewChecked(): void {
+    const data = this.data;
+    if (!data?.horizontal || !data.seatBox || this.sidePanel || this.viewOverride) return;
+    const tip = this.host.nativeElement.querySelector<HTMLElement>('.jets-tooltip');
+    if (!tip) return;
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const placed = this._placed;
+    if (placed && placed.data === data && placed.width === width && placed.height === height) return;
+    this._placed = { data, width, height };
+
+    const seat = data.seatBox;
+    const margin = (data.mapHeight ?? 0) * 0.025;
+    const toLeft = !!data.preferLeft && width < seat.left;
+    const left = toLeft ? seat.left - width - 8 : seat.right;
+    const top = margin + Math.max(0, seat.top + 16 - height);
+    const arrowTop = Math.min(Math.max((seat.top + seat.bottom) / 2 - top, 16), Math.max(height - 16, 16));
+
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--arrow-top', `${arrowTop}px`);
+    tip.classList.toggle('jets-tooltip--to-left', toLeft);
   }
 
   /**

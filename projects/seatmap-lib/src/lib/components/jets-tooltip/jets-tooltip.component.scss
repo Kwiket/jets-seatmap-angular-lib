@@ -37,16 +37,68 @@
   }
 
   // Horizontal layout: the tooltip lives outside the rotated rotor and is
-  // anchored by an explicit inline `left`/`top` (the seat's screen position).
-  // Release the `right: 8px` constraint (which would otherwise squeeze the
-  // width to a sliver) and drop the vertical translate + seat pointer.
+  // placed beside the seat by an explicit inline `left`/`top` (see
+  // `ngAfterViewChecked`). Release the `right: 8px` constraint (which would
+  // otherwise squeeze the width to a sliver) and drop the vertical translate.
+  // Like the React lib: wide (max width 1.5 x map height, set inline) and a
+  // side arrow pointing at the seat (left edge; right edge with `--to-left`).
   &--horizontal {
     right: auto;
+    transform: none;
     width: max-content;
     max-width: 320px;
 
     &::after {
-      display: none;
+      top: var(--arrow-top, 50%);
+      bottom: auto;
+      left: -9px;
+      transform: translateY(-50%);
+      border-top: 9px solid transparent;
+      border-bottom: 9px solid transparent;
+      border-left: none;
+      border-right: 9px solid var(--tooltip-bg, #fff);
+    }
+
+    &.jets-tooltip--to-left::after {
+      left: auto;
+      right: -9px;
+      border-right: none;
+      border-left: 9px solid var(--tooltip-bg, #fff);
+    }
+
+    // React's horizontal layout: features in 2 columns (6 per column),
+    // measurements as one row each (icon, title and value side by side).
+    .jets-tooltip--amenities {
+      column-count: 2;
+      column-gap: 20px;
+    }
+
+    .jets-tooltip--amenity {
+      break-inside: avoid;
+    }
+
+    .jets-tooltip--amenity:nth-child(6) {
+      break-after: column;
+    }
+
+    .jets-tooltip--dimension {
+      flex-direction: row;
+      justify-content: space-evenly;
+      padding: 10px;
+    }
+
+    .jets-tooltip--dim-icon {
+      margin-bottom: 0;
+
+      ::ng-deep svg {
+        height: 30px;
+      }
+    }
+
+    .jets-tooltip--dim-label,
+    .jets-tooltip--dim-value {
+      align-self: center;
+      margin: 0 4px;
     }
   }
 }

@@ -549,6 +549,13 @@ export interface ITooltipData {
    *  on-screen while the map itself is rotated 90deg. `top`/`left` then carry
    *  the seat's layout-space position (immune to the CSS rotation). */
   horizontal?: boolean;
+  /** Horizontal layout only: the seat's box relative to the map container, in px. */
+  seatBox?: { left: number; right: number; top: number; bottom: number };
+  /** Horizontal layout only: the map container's on-screen height, in px. */
+  mapHeight?: number;
+  /** Horizontal layout only: the seat is in the right half of the element around the map, so the
+   *  tooltip opens to the left of the seat when it fits there. */
+  preferLeft?: boolean;
 }
 
 // ─── Events ──────────────────────────────────────────────────────────────────
