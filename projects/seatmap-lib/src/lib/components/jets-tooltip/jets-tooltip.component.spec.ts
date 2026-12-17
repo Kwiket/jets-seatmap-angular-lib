@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { JetsTooltipComponent } from './jets-tooltip.component';
 import { ISeatData, ITooltipData } from '../../types';
@@ -1278,6 +1278,85 @@ describe('JetsTooltipComponent', () => {
       component.data = makeTooltipData({ horizontal: false, left: 120 });
       fixture.detectChanges();
       expect(tipEl().style.left).toBe('');
+    });
+
+    // Placement beside the seat (React parity). jsdom has no layout, so the
+    // tooltip's own size is stubbed. Map height 400, so the top margin is 10px.
+    describe('placement beside the seat', () => {
+      const size = (width: number, height: number) => {
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+      };
+      const place = (overrides: Partial<ITooltipData>) => {
+        fixture.componentRef.setInput(
+          'data',
+          makeTooltipData({
+            horizontal: true,
+            mapHeight: 400,
+            seatBox: { left: 700, right: 730, top: 60, bottom: 90 },
+            ...overrides,
+          })
+        );
+        fixture.detectChanges();
+      };
+      afterEach(() => vi.restoreAllMocks());
+
+      it('opens right of the seat by default, near the map top, arrow at the seat centre', () => {
+        size(500, 230);
+        place({ preferLeft: false });
+        expect(tipEl().style.left).toBe('730px');
+        expect(tipEl().style.top).toBe('10px');
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('65px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(false);
+      });
+
+      it('opens left of the seat when preferred and it fits', () => {
+        size(500, 230);
+        place({ preferLeft: true });
+        expect(tipEl().style.left).toBe('192px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(true);
+      });
+
+      it('stays right of the seat when preferred but too wide for the left side', () => {
+        size(800, 230);
+        place({ preferLeft: true });
+        expect(tipEl().style.left).toBe('730px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(false);
+      });
+
+      it('moves down for a seat lower than the tooltip: bottom 16px below the seat top', () => {
+        size(500, 230);
+        place({ seatBox: { left: 700, right: 730, top: 300, bottom: 330 } });
+        expect(tipEl().style.top).toBe('96px');
+        // Seat centre is 219px down the tooltip; the arrow stays 16px inside its edge.
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('214px');
+      });
+
+      it('caps the width at 1.5 x the map height and is never pushed below the seat', () => {
+        size(500, 230);
+        place({ openBelow: true });
+        expect(tipEl().style.maxWidth).toBe('600px');
+        expect(tipEl().classList.contains('jets-tooltip--below')).toBe(false);
+      });
+
+      it('places again when another seat is opened', () => {
+        size(500, 230);
+        place({ preferLeft: false });
+        place({ preferLeft: false, seatBox: { left: 100, right: 130, top: 60, bottom: 90 } });
+        expect(tipEl().style.left).toBe('130px');
+      });
+
+      it('does not place a vertical tooltip (top / arrow from data, as before)', () => {
+        size(500, 230);
+        component.data = makeTooltipData({ top: 100, left: 50, openBelow: true });
+        fixture.detectChanges();
+        expect(tipEl().style.top).toBe('100px');
+        expect(tipEl().style.left).toBe('');
+        expect(tipEl().style.maxWidth).toBe('');
+        expect(tipEl().style.getPropertyValue('--arrow-left')).toBe('50px');
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('');
+        expect(tipEl().classList.contains('jets-tooltip--below')).toBe(true);
+      });
     });
   });
 });
