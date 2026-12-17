@@ -37,13 +37,12 @@ import { getNativeRowBBox } from '../utils/cabin-utils';
 
 /**
  * Default native-unit gap inserted between a row's physical bbox and a
- * neighbouring bulk when the source API data places them with overlap. A few
- * native units render as 2-3 px at the typical deck scale — small enough not
- * to redraw correct layouts (the algorithm short-circuits when no overlap is
- * detected) but large enough to visibly separate the seat and the partition.
- * Override via `IConfig.partitionGap`; pass `0` to disable.
+ * neighbouring bulk when the source API data places them with overlap.
+ * `0` = off: bulks keep the size and place from the API, like the React lib.
+ * Set `IConfig.partitionGap` above `0` (e.g. `4`, about 2-3 px at the typical deck
+ * scale) to move / shrink bulks that overlap a row.
  */
-const DEFAULT_PARTITION_GAP = 4;
+const DEFAULT_PARTITION_GAP = 0;
 
 /**
  * Floor for a bulk's native height after the collision pass. If the algorithm
@@ -587,7 +586,7 @@ export class JetsSeatMapPreparerService {
    * bottom, the bulk's height is trimmed. If either adjustment would shrink the
    * bulk below `MIN_BULK_NATIVE_HEIGHT` or below half its original height, the
    * change is reverted — better to keep the overlap than render a degenerate
-   * sliver. Pass `gap = 0` to disable the fix; the source-data semantics are
+   * sliver. `gap = 0` (the default) disables the fix; the source-data semantics are
    * never mutated, only the rendered bulk geometry.
    *
    * Both axes are in native (unscaled) API units. Bulk visual height comes from
@@ -597,8 +596,8 @@ export class JetsSeatMapPreparerService {
    * `height * bulkScale * scale` still produces the desired pixel height.
    */
   private _resolveBulkOverlaps(rows: IRowData[], bulks: IBulkData[], gap: number): IBulkData[] {
-    // gap <= 0 is the documented opt-out: skip the pass entirely so the
-    // rendered geometry matches the pre-fix behaviour bit-for-bit.
+    // gap <= 0 (the default) is off: skip the pass entirely so bulks keep the
+    // raw API geometry, like the React lib.
     if (!bulks.length || !rows.length || gap <= 0) return bulks;
 
     const rowBoxes: Array<{ top: number; bottom: number }> = [];
