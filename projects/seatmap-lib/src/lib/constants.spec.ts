@@ -239,3 +239,16 @@ describe('LOCALES_MAP texts', () => {
     }
   });
 });
+
+describe('LOCALES_MAP cabin titles', () => {
+  // The map shows `first` / `business` / `premium` / `economy`; the React lib shows `F` / `B` / `P` / `E`.
+  it.each(Object.keys(LOCALES_MAP))('should use the React lib cabin titles in %s', lang => {
+    const locale = LOCALES_MAP[lang];
+    expect([locale['first'], locale['business'], locale['premium'], locale['economy']]).toEqual([
+      locale['F'],
+      locale['B'],
+      locale['P'],
+      locale['E'],
+    ]);
+  });
+});
