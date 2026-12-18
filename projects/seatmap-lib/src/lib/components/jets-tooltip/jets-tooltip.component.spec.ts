@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { JetsTooltipComponent } from './jets-tooltip.component';
 import { ISeatData, ITooltipData } from '../../types';
@@ -113,23 +113,41 @@ describe('JetsTooltipComponent', () => {
       expect(price?.textContent?.trim()).toBe('USD 29');
     });
 
-    it('hugs a single-char currency glyph to the price (no space)', () => {
+    it('keeps a space after a single-char currency glyph (React parity)', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ number: '13A', price: 29, currency: '$' }),
       });
       fixture.detectChanges();
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
-      expect(price?.textContent?.trim()).toBe('$29');
+      expect(price?.textContent?.trim()).toBe('$ 29');
     });
 
-    it('currencyOverride wins over seat.currency, single-char hugs the price', () => {
+    it('shows only the number when there is no currency', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: 29, currency: undefined }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent).toBe('29');
+    });
+
+    it('keeps "Free" for a price of 0', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: 0, currency: 'USD' }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent?.trim()).toBe('Free');
+    });
+
+    it('currencyOverride wins over seat.currency, with a space like the React lib', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ number: '13A', price: 29, currency: 'USD' }),
       });
-      component.currencyOverride = '$';
+      component.currencyOverride = '€';
       fixture.detectChanges();
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
-      expect(price?.textContent?.trim()).toBe('$29');
+      expect(price?.textContent?.trim()).toBe('€ 29');
     });
 
     it('currencyOverride with multi-char value keeps the separating space', () => {
@@ -140,6 +158,44 @@ describe('JetsTooltipComponent', () => {
       fixture.detectChanges();
       const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
       expect(price?.textContent?.trim()).toBe('EUR 29');
+    });
+
+    it('shows no header price (no "undefined", no "Free") when the seat has no price', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ number: '13A', price: undefined, currency: undefined }),
+      });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--header-price')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('undefined');
+    });
+
+    it('shows the host price from passenger.seat.price as is on a held seat (React parity)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          number: '13A',
+          price: 29,
+          currency: 'USD',
+          passenger: { id: 'p1', passengerLabel: 'John', seat: { seatLabel: '13A', price: 'EUR 50' as any } },
+        }),
+      });
+      fixture.detectChanges();
+      const prices = fixture.nativeElement.querySelectorAll('.jets-tooltip--header-price');
+      expect(prices.length).toBe(1);
+      expect(prices[0].textContent.trim()).toBe('EUR 50');
+    });
+
+    it('keeps the seat price when the held seat passenger has no price', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          number: '13A',
+          price: 29,
+          currency: 'USD',
+          passenger: { id: 'p1', passengerLabel: 'John', seat: { seatLabel: '13A' } as any },
+        }),
+      });
+      fixture.detectChanges();
+      const price = fixture.nativeElement.querySelector('.jets-tooltip--header-price');
+      expect(price?.textContent?.trim()).toBe('USD 29');
     });
   });
 
@@ -236,6 +292,29 @@ describe('JetsTooltipComponent', () => {
 
       const rendered = fixture.nativeElement.querySelector('.jets-tooltip--amenity-text');
       expect(rendered.textContent.trim()).toBe('Wi-Fi');
+    });
+
+    it('should show the title of a text feature without an icon in the place of the icon', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          features: [
+            { key: 'extraLegroom', icon: '', title: 'Extra legroom', value: '2 m' },
+            { key: 'wifi', icon: '<svg></svg>', title: 'Wi-Fi', value: 'Wi-Fi enabled' },
+            { key: 'noIconFlag', icon: '', title: 'Flag', value: true },
+          ],
+          additionalProps: [{ uniqId: 'ap-1', icon: '', title: '', value: 'Custom row' }],
+        }),
+      });
+      fixture.detectChanges();
+
+      const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.jets-tooltip--amenity'));
+      const textOf = (row: HTMLElement) => Array.from(row.children).map(c => c.textContent?.trim());
+      expect(rows.map(textOf)).toEqual([
+        ['Extra legroom', '2 m'],
+        ['', 'Wi-Fi enabled'],
+        ['', 'Flag'],
+        ['', 'Custom row'],
+      ]);
     });
 
     // ─── additionalProps merge (React parity) ─────────────────────────────
@@ -378,6 +457,19 @@ describe('JetsTooltipComponent', () => {
 
       const label = fixture.nativeElement.querySelector('.jets-tooltip--dim-label');
       expect(label?.textContent?.trim()).toBe('Pitch');
+    });
+
+    it('is not hidden by hiddenSeatFeatures; features still are (React parity)', () => {
+      component.hiddenSeatFeatures = ['pitch', 'nearGalley'];
+      component.data = makeTooltipData({
+        seat: makeSeat({
+          features: [{ title: 'Near galley', icon: '<svg></svg>', value: null, key: 'nearGalley' }],
+          measurements: [{ title: 'Pitch', icon: '<svg></svg>', value: '32"', key: 'pitch' }],
+        }),
+      });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelectorAll('.jets-tooltip--dimension').length).toBe(1);
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--amenity')).toBeNull();
     });
   });
 
@@ -539,9 +631,32 @@ describe('JetsTooltipComponent', () => {
       expect(r.reason).toBe('passengerTypeRestricted');
       expect(r.message).toBeTruthy();
       expect(r.message!.length).toBeGreaterThan(0);
-      // English (default locale) — must mention "not available for" and the passenger label.
-      expect(r.message).toMatch(/not available for/i);
-      expect(r.message).toContain('Infant');
+      // React parity: the seat's allowed types, not the passenger.
+      expect(r.message).toBe('The seat is only for: adults');
+    });
+
+    it('lists the allowed types in the locale like the React lib', () => {
+      component.data = makeTooltipData({
+        lang: 'FR',
+        seat: makeSeat({ passengerTypes: ['CHD', 'INF'] }),
+        nextPassenger: { id: 'p1', passengerType: 'ADT' },
+      });
+      component.isSelectAvailable = true;
+
+      expect(component.getSelectDisabledReason().message).toBe('Le siège est uniquement pour: enfants, nourrissons');
+    });
+
+    it('gives no reason text when none of the seat types is ADT, CHD or INF', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['XYZ'] }),
+        nextPassenger: { id: 'p1', passengerType: 'ADT' },
+      });
+      component.isSelectAvailable = true;
+
+      const r = component.getSelectDisabledReason();
+      expect(r.disabled).toBe(true);
+      expect(r.reason).toBe('passengerTypeRestricted');
+      expect(r.message).toBe('');
     });
 
     it('returns noPassengerLeft when isSelectAvailable is false and no type mismatch', () => {
@@ -554,7 +669,7 @@ describe('JetsTooltipComponent', () => {
       const r = component.getSelectDisabledReason();
       expect(r.disabled).toBe(true);
       expect(r.reason).toBe('noPassengerLeft');
-      expect(r.message).toBeTruthy();
+      expect(r.message).toBe('No passenger available to select');
     });
 
     it('isSelectDisabled() facade returns the same boolean as getSelectDisabledReason().disabled', () => {
@@ -585,7 +700,7 @@ describe('JetsTooltipComponent', () => {
 
       expect(reasonEl).toBeTruthy();
       expect(reasonEl.textContent?.trim().length).toBeGreaterThan(0);
-      expect(reasonEl.textContent).toMatch(/Infant/);
+      expect(reasonEl.textContent.trim()).toBe('The seat is only for: adults');
 
       // aria-describedby on the button points at the reason element's id.
       const describedBy = selectBtn.getAttribute('aria-describedby');
@@ -634,8 +749,7 @@ describe('JetsTooltipComponent', () => {
       const payload = blockedSpy.mock.calls[0][0];
       expect(payload.seat.number).toBe('12A');
       expect(payload.reason).toBe('passengerTypeRestricted');
-      expect(payload.message).toBeTruthy();
-      expect(payload.message).toMatch(/Infant/);
+      expect(payload.message).toBe('The seat is only for: adults');
     });
 
     it('clicking the enabled Select button still emits select and NOT selectAttemptBlocked', () => {
@@ -660,22 +774,60 @@ describe('JetsTooltipComponent', () => {
   });
 
   // ─── Dialog ARIA contract (commit 11) ──────────────────────────────────
+  describe('Dialog contract off (wcag.tooltipDialog not set)', () => {
+    it('renders no dialog attributes and handles no keys', async () => {
+      const sentinel = document.createElement('button');
+      document.body.appendChild(sentinel);
+      sentinel.focus();
+
+      component.data = makeTooltipData({ seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }) });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      for (const attr of ['role', 'aria-modal', 'aria-label', 'aria-labelledby', 'aria-describedby']) {
+        expect(outer.hasAttribute(attr)).toBe(false);
+      }
+      expect(document.activeElement).toBe(sentinel);
+
+      const ev = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      outer.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      document.body.removeChild(sentinel);
+    });
+  });
+
   describe('Dialog ARIA contract', () => {
     beforeEach(() => {
-      // Dialog role + ARIA wiring + Escape are opt-in via `wcag.tooltipDialog`,
+      // Dialog role + ARIA wiring are opt-in via `wcag.tooltipDialog`,
       // surfaced on this component as the `dialogMode` input.
       component.dialogMode = true;
     });
 
-    it('non-sidePanel: outer div has role="dialog" and NO aria-modal', () => {
-      // Decisions log 2026-06-04: tooltip is non-modal — the map is not
-      // overlaid, click-outside closes the tooltip, so aria-modal would lie.
-      component.data = makeTooltipData();
+    it('non-sidePanel: outer div has role="dialog", aria-modal="false" and aria-label from the title, like React', () => {
+      component.data = makeTooltipData({ seat: makeSeat({ number: '14B' }) });
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      const title = (fixture.nativeElement.querySelector('.jets-tooltip--header-title span') as HTMLElement)
+        .textContent;
       expect(outer.getAttribute('role')).toBe('dialog');
-      expect(outer.hasAttribute('aria-modal')).toBe(false);
+      expect(outer.getAttribute('aria-modal')).toBe('false');
+      expect(outer.getAttribute('aria-label')).toBe(title?.trim());
+      expect(outer.getAttribute('aria-label')).toContain('14B');
+      expect(outer.hasAttribute('aria-labelledby')).toBe(false);
+    });
+
+    it('non-sidePanel dialog has no aria-describedby, like React (amenities are not read on open)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }),
+      });
+      fixture.detectChanges();
+
+      const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
+      expect(outer.hasAttribute('aria-describedby')).toBe(false);
     });
 
     it('sidePanel branch: outer div has role="region" (NOT "dialog")', () => {
@@ -686,10 +838,13 @@ describe('JetsTooltipComponent', () => {
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
       expect(outer.getAttribute('role')).toBe('region');
       expect(outer.getAttribute('role')).not.toBe('dialog');
+      expect(outer.hasAttribute('aria-modal')).toBe(false);
+      expect(outer.hasAttribute('aria-label')).toBe(false);
     });
 
-    it('aria-labelledby points at the header title element whose text is the seat label', () => {
+    it('sidePanel: aria-labelledby points at the header title element whose text is the seat label', () => {
       component.data = makeTooltipData({ seat: makeSeat({ number: '14B' }) });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -701,10 +856,11 @@ describe('JetsTooltipComponent', () => {
       expect(labelEl.textContent).toContain('14B');
     });
 
-    it('aria-describedby targets the amenities block when amenities are present', () => {
+    it('sidePanel: aria-describedby targets the amenities block when amenities are present', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ features: [{ title: 'Wi-Fi', icon: 'wifi' }] }),
       });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -714,13 +870,14 @@ describe('JetsTooltipComponent', () => {
       expect(target?.classList.contains('jets-tooltip--amenities')).toBe(true);
     });
 
-    it('aria-describedby falls back to the dimensions block when only dimensions are present', () => {
+    it('sidePanel: aria-describedby falls back to the dimensions block when only dimensions are present', () => {
       component.data = makeTooltipData({
         seat: makeSeat({
           features: [],
           measurements: [{ title: 'Seat pitch', key: 'pitch', value: '32"' }],
         }),
       });
+      component.sidePanel = true;
       fixture.detectChanges();
 
       const outer = fixture.nativeElement.querySelector('.jets-tooltip') as HTMLElement;
@@ -738,24 +895,22 @@ describe('JetsTooltipComponent', () => {
       expect(outer.hasAttribute('aria-describedby')).toBe(false);
     });
 
-    it('close button aria-label is localised via LOCALES_MAP for non-English locales', () => {
-      // RU locale defines close: 'Закрыть'.
-      component.data = makeTooltipData({ lang: 'RU' as any });
+    it('renders no close (x) button, like the React tooltip', () => {
+      component.data = makeTooltipData();
       fixture.detectChanges();
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLElement;
-      expect(closeBtn.getAttribute('aria-label')).toBe('Закрыть');
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--close-btn')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.jets-tooltip--header button')).toBeNull();
     });
 
-    it('close button aria-label falls back to English when the locale is missing the key', () => {
-      // Force an unknown locale so LOCALES_MAP[lang] is undefined and the
-      // fallback chain (`|| 'Close'`) kicks in. We do NOT edit constants.ts —
-      // the English fallback inline is the safety net (commit 17 will backfill).
-      component.data = makeTooltipData({ lang: 'XX' as any });
+    it('Cancel button still emits close', () => {
+      component.data = makeTooltipData();
       fixture.detectChanges();
+      const spy = vi.fn();
+      component.close.subscribe(spy);
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLElement;
-      expect(closeBtn.getAttribute('aria-label')).toBe('Close');
+      (fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement).click();
+      expect(spy).toHaveBeenCalledTimes(1);
     });
 
     it('auto-focuses the Select button (primary action) on view init when seat has no passenger', async () => {
@@ -802,18 +957,48 @@ describe('JetsTooltipComponent', () => {
       document.body.removeChild(sentinel);
     });
 
-    it('auto-focuses the × close button when the seat has no action buttons', async () => {
+    it('keeps focus where it was when the seat has no action buttons', async () => {
+      const sentinel = document.createElement('button');
+      document.body.appendChild(sentinel);
+      sentinel.focus();
+
       component.data = makeTooltipData();
       component.showActions = false;
       fixture.detectChanges();
       await new Promise(resolve => setTimeout(resolve, 0));
       await fixture.whenStable();
 
-      const closeBtn = fixture.nativeElement.querySelector('.jets-tooltip--close-btn') as HTMLButtonElement;
-      expect(document.activeElement).toBe(closeBtn);
+      expect(document.activeElement).toBe(sentinel);
+      document.body.removeChild(sentinel);
     });
 
-    it('ArrowLeft / ArrowRight rove focus between the dialog buttons', () => {
+    it('focuses Cancel on open when Select is blocked (last enabled button, like React)', async () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'] }),
+        nextPassenger: { id: 'p1', passengerType: 'INF', passengerLabel: 'Infant' },
+      });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      const selectBtn = fixture.nativeElement.querySelector('.jets-select-btn') as HTMLButtonElement;
+      expect(selectBtn.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.jets-cancel-btn'));
+    });
+
+    it('focuses Cancel on open when Unselect is read-only', async () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passenger: { id: 'p1', abbr: 'AT', passengerLabel: 'Alex', readOnly: true } }),
+      });
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.jets-cancel-btn'));
+    });
+
+    it('ArrowLeft / ArrowRight / ArrowUp / ArrowDown rove focus between the dialog buttons', () => {
       component.data = makeTooltipData();
       component.isSelectAvailable = true;
       fixture.detectChanges();
@@ -827,6 +1012,50 @@ describe('JetsTooltipComponent', () => {
 
       component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
       expect(document.activeElement).toBe(selectBtn);
+
+      component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+      expect(document.activeElement).toBe(cancelBtn);
+
+      component.onDialogKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      expect(document.activeElement).toBe(selectBtn);
+    });
+
+    it('Home / End jump to the first / last button and stop the page from scrolling', () => {
+      component.data = makeTooltipData();
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+
+      const cancelBtn = fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement;
+      const selectBtn = fixture.nativeElement.querySelector('.jets-select-btn') as HTMLButtonElement;
+
+      selectBtn.focus();
+      const home = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      const homeStop = vi.spyOn(home, 'stopPropagation');
+      component.onDialogKeydown(home);
+      expect(document.activeElement).toBe(cancelBtn);
+      expect(home.defaultPrevented).toBe(true);
+      expect(homeStop).toHaveBeenCalled();
+
+      const end = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+      component.onDialogKeydown(end);
+      expect(document.activeElement).toBe(selectBtn);
+      expect(end.defaultPrevented).toBe(true);
+    });
+
+    it('keys skip a blocked Select (aria-disabled), like the disabled Select in React', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'] }),
+        nextPassenger: { id: 'p1', passengerType: 'INF', passengerLabel: 'Infant' },
+      });
+      component.isSelectAvailable = true;
+      fixture.detectChanges();
+
+      const cancelBtn = fixture.nativeElement.querySelector('.jets-cancel-btn') as HTMLButtonElement;
+      cancelBtn.focus();
+      for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+        component.onDialogKeydown(new KeyboardEvent('keydown', { key }));
+        expect(document.activeElement).toBe(cancelBtn);
+      }
     });
 
     it('onDialogKeydown stops arrow keys from bubbling to the grid', () => {
@@ -834,23 +1063,35 @@ describe('JetsTooltipComponent', () => {
       component.isSelectAvailable = true;
       fixture.detectChanges();
 
-      const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+      const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
       const stopSpy = vi.spyOn(ev, 'stopPropagation');
       component.onDialogKeydown(ev);
       expect(stopSpy).toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(true);
     });
 
-    it('onDialogKeydown ignores non-arrow keys so they bubble normally', () => {
+    it('onDialogKeydown ignores other keys so they bubble normally', () => {
       component.data = makeTooltipData();
       fixture.detectChanges();
 
-      const ev = new KeyboardEvent('keydown', { key: 'a', bubbles: true });
+      const ev = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
       const stopSpy = vi.spyOn(ev, 'stopPropagation');
       component.onDialogKeydown(ev);
       expect(stopSpy).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
     });
 
-    it('Escape inside the tooltip emits close and stops event propagation', () => {
+    it('onDialogKeydown does nothing when there are no action buttons', () => {
+      component.data = makeTooltipData();
+      component.showActions = false;
+      fixture.detectChanges();
+
+      const ev = new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+      component.onDialogKeydown(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    });
+
+    it('Escape inside the tooltip does not close it here and bubbles to the seat map (React parity)', () => {
       component.data = makeTooltipData();
       fixture.detectChanges();
 
@@ -862,8 +1103,8 @@ describe('JetsTooltipComponent', () => {
       const stopSpy = vi.spyOn(evt, 'stopPropagation');
       outer.dispatchEvent(evt);
 
-      expect(closeSpy).toHaveBeenCalledTimes(1);
-      expect(stopSpy).toHaveBeenCalled();
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(stopSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -946,6 +1187,27 @@ describe('JetsTooltipComponent', () => {
       expect(slot?.textContent?.trim()).toBe('John');
     });
 
+    it('shows "Passenger <id>" for a held seat when the passenger has no label (React parity)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passengerTypes: ['ADT'], passenger: { id: 'p1', abbr: 'P1' } }),
+      });
+      fixture.detectChanges();
+
+      const slot = fixture.nativeElement.querySelector('.jets-tooltip--header-passenger');
+      expect(slot?.textContent?.trim()).toBe('Passenger p1');
+    });
+
+    it('localizes the "Passenger <id>" line (RU)', () => {
+      component.data = makeTooltipData({
+        seat: makeSeat({ passenger: { id: 'p1', abbr: 'P1' } }),
+        lang: 'RU' as any,
+      });
+      fixture.detectChanges();
+
+      const slot = fixture.nativeElement.querySelector('.jets-tooltip--header-passenger');
+      expect(slot?.textContent?.trim()).toBe('Пассажир p1');
+    });
+
     it('localizes the restriction line (DE)', () => {
       component.data = makeTooltipData({
         seat: makeSeat({ passengerTypes: ['ADT'] }),
@@ -978,6 +1240,30 @@ describe('JetsTooltipComponent', () => {
       component.viewOverride = class FakeView {} as any;
 
       expect(component.viewOverride).toBeTruthy();
+    });
+  });
+
+  describe('Hover tooltip', () => {
+    const isHover = () => fixture.nativeElement.querySelector('.jets-tooltip--hover') !== null;
+
+    beforeEach(() => (component.data = makeTooltipData()));
+
+    it('covers the gap to the seat when it has no buttons (hover mode)', () => {
+      component.showActions = false;
+      fixture.detectChanges();
+      expect(isHover()).toBe(true);
+    });
+
+    it('does not cover the gap in click mode', () => {
+      fixture.detectChanges();
+      expect(isHover()).toBe(false);
+    });
+
+    it('does not cover the gap in the side panel', () => {
+      component.showActions = false;
+      component.sidePanel = true;
+      fixture.detectChanges();
+      expect(isHover()).toBe(false);
     });
   });
 
@@ -1016,6 +1302,85 @@ describe('JetsTooltipComponent', () => {
       component.data = makeTooltipData({ horizontal: false, left: 120 });
       fixture.detectChanges();
       expect(tipEl().style.left).toBe('');
+    });
+
+    // Placement beside the seat (React parity). jsdom has no layout, so the
+    // tooltip's own size is stubbed. Map height 400, so the top margin is 10px.
+    describe('placement beside the seat', () => {
+      const size = (width: number, height: number) => {
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+      };
+      const place = (overrides: Partial<ITooltipData>) => {
+        fixture.componentRef.setInput(
+          'data',
+          makeTooltipData({
+            horizontal: true,
+            mapHeight: 400,
+            seatBox: { left: 700, right: 730, top: 60, bottom: 90 },
+            ...overrides,
+          })
+        );
+        fixture.detectChanges();
+      };
+      afterEach(() => vi.restoreAllMocks());
+
+      it('opens right of the seat by default, near the map top, arrow at the seat centre', () => {
+        size(500, 230);
+        place({ preferLeft: false });
+        expect(tipEl().style.left).toBe('730px');
+        expect(tipEl().style.top).toBe('10px');
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('65px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(false);
+      });
+
+      it('opens left of the seat when preferred and it fits', () => {
+        size(500, 230);
+        place({ preferLeft: true });
+        expect(tipEl().style.left).toBe('192px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(true);
+      });
+
+      it('stays right of the seat when preferred but too wide for the left side', () => {
+        size(800, 230);
+        place({ preferLeft: true });
+        expect(tipEl().style.left).toBe('730px');
+        expect(tipEl().classList.contains('jets-tooltip--to-left')).toBe(false);
+      });
+
+      it('moves down for a seat lower than the tooltip: bottom 16px below the seat top', () => {
+        size(500, 230);
+        place({ seatBox: { left: 700, right: 730, top: 300, bottom: 330 } });
+        expect(tipEl().style.top).toBe('96px');
+        // Seat centre is 219px down the tooltip; the arrow stays 16px inside its edge.
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('214px');
+      });
+
+      it('caps the width at 1.5 x the map height and is never pushed below the seat', () => {
+        size(500, 230);
+        place({ openBelow: true });
+        expect(tipEl().style.maxWidth).toBe('600px');
+        expect(tipEl().classList.contains('jets-tooltip--below')).toBe(false);
+      });
+
+      it('places again when another seat is opened', () => {
+        size(500, 230);
+        place({ preferLeft: false });
+        place({ preferLeft: false, seatBox: { left: 100, right: 130, top: 60, bottom: 90 } });
+        expect(tipEl().style.left).toBe('130px');
+      });
+
+      it('does not place a vertical tooltip (top / arrow from data, as before)', () => {
+        size(500, 230);
+        component.data = makeTooltipData({ top: 100, left: 50, openBelow: true });
+        fixture.detectChanges();
+        expect(tipEl().style.top).toBe('100px');
+        expect(tipEl().style.left).toBe('');
+        expect(tipEl().style.maxWidth).toBe('');
+        expect(tipEl().style.getPropertyValue('--arrow-left')).toBe('50px');
+        expect(tipEl().style.getPropertyValue('--arrow-top')).toBe('');
+        expect(tipEl().classList.contains('jets-tooltip--below')).toBe(true);
+      });
     });
   });
 });

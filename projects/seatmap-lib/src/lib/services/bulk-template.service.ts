@@ -5,20 +5,25 @@ import { STICKER_TEMPLATE_MAP } from './sticker-template-map';
 export interface IBulkStyle {
   baseColor: string;
   cutColor: string;
-  /** Color for $stickerColor in sticker overlay SVGs (bulkIconColor). */
+  /** Color for $stickerColor in sticker overlay SVGs and in all bulk templates except the floor icons (bulkIconColor). */
   stickerColor: string;
-  /** Color for $stickerColor in bulk SVG templates (bulkFloorIconColor). */
+  /** Color for $stickerColor in the floor icon templates, see BULK_FLOOR_ICONS (bulkFloorIconColor). */
   bulkFloorIconColor: string;
 }
 
+/** Bulks that are only an icon on the floor. */
+const BULK_FLOOR_ICONS = ['26', '27', '28'];
+
 export const bulkTemplateService = {
   getBulkIcon(id: string | number | undefined, style: IBulkStyle): string {
-    const template = BULK_TEMPLATES.get(String(id ?? '0'));
+    const bulkId = String(id ?? '0');
+    const template = BULK_TEMPLATES.get(bulkId);
     if (!template) return '';
+    const iconColor = BULK_FLOOR_ICONS.includes(bulkId) ? style.bulkFloorIconColor : style.stickerColor;
     return template
       .replace(/\$baseColor/g, style.baseColor)
       .replace(/\$cutColor/g, style.cutColor)
-      .replace(/\$stickerColor/g, style.bulkFloorIconColor);
+      .replace(/\$stickerColor/g, iconColor);
   },
 
   /** Get sticker overlay SVG for a given bulk sticker type key */
@@ -153,6 +158,10 @@ const BULK_TEMPLATES = new Map<string, string>([
   [
     '28',
     `<svg id="bulk-28" viewBox="0 0 114 115" xmlns="http://www.w3.org/2000/svg"> <g clip-path="url(#clip0_1014_1379)"> <path class="icon bulk" fill="\$stickerColor" d="M101.283 0.0800781H12.7167C5.7 0.0914781 0.0114 5.78008 0 12.7968V101.363C0.0114 108.38 5.7 114.069 12.7167 114.08H101.283C108.3 114.069 113.989 108.38 114 101.363V12.7968C113.989 5.78008 108.3 0.0914781 101.283 0.0800781ZM111.15 101.363C111.133 106.807 106.727 111.213 101.283 111.23H12.7167C7.2732 111.213 2.8671 106.807 2.85 101.363V12.7968C2.8671 7.35328 7.2732 2.94718 12.7167 2.93008H101.283C106.727 2.94718 111.133 7.35328 111.15 12.7968V101.363ZM90.7782 29.2299L91.4508 26.8131L70.5717 21.1302L70.3836 21.0789L67.488 31.2306H35.4939L39.7803 84.5598C39.8145 87.1647 41.9577 89.2737 44.5911 89.2737H69.4602C72.0879 89.2737 74.2311 87.1704 74.271 84.5712L79.3041 31.2306H70.1214L72.1392 24.1569L90.7839 29.2356L90.7782 29.2299ZM38.4522 43.8789L37.6599 33.6702H66.7926L63.8856 43.8789H38.4579H38.4522ZM55.8828 57.6159L53.8593 63.3729L48.051 61.3665L50.0745 55.6095L55.8828 57.6159ZM50.8611 82.4337L44.6538 75.132L52.0182 68.976L58.2255 76.2777L50.8611 82.4337ZM67.146 73.7127L58.0488 70.572L61.2123 61.5546L70.3095 64.6953L67.146 73.7127ZM77.1381 33.6702L76.209 43.8789H66.5133L69.4203 33.6702H77.1381Z"/> </g> <defs> <clipPath id="clip0_1014_1379"> <rect width="114" height="114" transform="translate(0 0.0800781)"/> </clipPath> </defs> </svg>`,
+  ],
+  [
+    '29',
+    `<svg id="bulk-29" viewBox="0 0 282 379" xmlns="http://www.w3.org/2000/svg"> <path class="bulk-base" fill="\$baseColor" d="M0,255v109c0,8.28,6.72,15,15,15,.03,0,.05,0,.08,0h251.84c8.28.04,15.04-6.64,15.08-14.92,0-.03,0-.05,0-.08v-109H0Z"/> <path class="bulk-cut" fill="\$cutColor" d="M116.1,97.51L60.14,0H16.79C7.53-.01.01,7.49,0,16.75h0v237.25c0,9.31,7.48,16.89,16.79,17h248.42c9.31-.11,16.79-7.69,16.79-17V16.75c-.01-9.26-7.53-16.76-16.79-16.75h-43.66l-55.71,97.47c-11.51,18.32-38.2,18.34-49.74.03Z"/> <path class="icon bulk" fill="\$stickerColor" d="M207.05,242.69h-57.94c-4.59,0-8.31-3.73-8.31-8.31v-57.94c0-4.59,3.73-8.31,8.31-8.31h57.94c4.59,0,8.31,3.73,8.31,8.31v57.94c0,4.59-3.73,8.31-8.31,8.31ZM149.1,169.98c-3.54,0-6.45,2.91-6.45,6.45v57.94c0,3.54,2.91,6.45,6.45,6.45h57.94c3.54,0,6.45-2.91,6.45-6.45v-57.94c0-3.54-2.91-6.45-6.45-6.45h-57.94ZM201.9,215.24c0,.37.11,2.5-1.16,2.5h-44.97c-1.23,0-1.08-2.13-1.08-2.46s-.11-2.46,1.08-2.46h44.97c1.27-.07,1.16,2.09,1.16,2.42ZM201.83,205.56v-5.22c0-5.29-4.29-9.58-9.58-9.58h-15.48c-1.42,0-2.57,1.16-2.57,2.57v12.23c0,1.42,1.16,2.57,2.57,2.57h22.49c1.42.04,2.57-1.12,2.57-2.57ZM162.3,193.33c-4.1,0-7.42,3.32-7.42,7.42s3.32,7.42,7.42,7.42,7.42-3.32,7.42-7.42-3.32-7.42-7.42-7.42Z"/> <path class="icon bulk" fill="\$stickerColor" d="M132.27,242.69h-59.38c-4.7,0-8.52-3.73-8.52-8.31v-57.94c0-4.59,3.82-8.31,8.52-8.31h59.38c4.7,0,8.52,3.73,8.52,8.31v57.94c0,4.59-3.82,8.31-8.52,8.31ZM72.88,169.98c-3.63,0-6.61,2.91-6.61,6.45v57.94c0,3.54,2.98,6.45,6.61,6.45h59.38c3.63,0,6.61-2.91,6.61-6.45v-57.94c0-3.54-2.98-6.45-6.61-6.45h-59.38ZM126.99,215.24c0,.37.11,2.5-1.18,2.5h-46.08c-1.26,0-1.11-2.13-1.11-2.46s-.11-2.46,1.11-2.46h46.08c1.3-.07,1.18,2.09,1.18,2.42ZM126.92,205.56v-5.22c0-5.29-4.39-9.58-9.82-9.58h-15.87c-1.45,0-2.64,1.16-2.64,2.57v12.23c0,1.42,1.18,2.57,2.64,2.57h23.05c1.45.04,2.64-1.12,2.64-2.57ZM86.41,193.33c-4.2,0-7.6,3.32-7.6,7.42s3.4,7.42,7.6,7.42,7.6-3.32,7.6-7.42-3.4-7.42-7.6-7.42Z"/> </svg>`,
   ],
 ]);
 

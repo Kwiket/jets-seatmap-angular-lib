@@ -37,18 +37,102 @@
   }
 
   // Horizontal layout: the tooltip lives outside the rotated rotor and is
-  // anchored by an explicit inline `left`/`top` (the seat's screen position).
-  // Release the `right: 8px` constraint (which would otherwise squeeze the
-  // width to a sliver) and drop the vertical translate + seat pointer.
+  // placed beside the seat by an explicit inline `left`/`top` (see
+  // `ngAfterViewChecked`). Release the `right: 8px` constraint (which would
+  // otherwise squeeze the width to a sliver) and drop the vertical translate.
+  // Like the React lib: wide (max width 1.5 x map height, set inline) and a
+  // side arrow pointing at the seat (left edge; right edge with `--to-left`).
   &--horizontal {
     right: auto;
+    transform: none;
     width: max-content;
     max-width: 320px;
 
     &::after {
-      display: none;
+      top: var(--arrow-top, 50%);
+      bottom: auto;
+      left: -9px;
+      transform: translateY(-50%);
+      border-top: 9px solid transparent;
+      border-bottom: 9px solid transparent;
+      border-left: none;
+      border-right: 9px solid var(--tooltip-bg, #fff);
+    }
+
+    &.jets-tooltip--to-left::after {
+      left: auto;
+      right: -9px;
+      border-right: none;
+      border-left: 9px solid var(--tooltip-bg, #fff);
+    }
+
+    // React's horizontal layout: features in 2 columns (6 per column),
+    // measurements as one row each (icon, title and value side by side).
+    .jets-tooltip--amenities {
+      column-count: 2;
+      column-gap: 20px;
+    }
+
+    .jets-tooltip--amenity {
+      break-inside: avoid;
+    }
+
+    .jets-tooltip--amenity:nth-child(6) {
+      break-after: column;
+    }
+
+    .jets-tooltip--dimension {
+      flex-direction: row;
+      justify-content: space-evenly;
+      padding: 10px;
+    }
+
+    .jets-tooltip--dim-icon {
+      margin-bottom: 0;
+
+      ::ng-deep svg {
+        height: 30px;
+      }
+    }
+
+    .jets-tooltip--dim-label,
+    .jets-tooltip--dim-value {
+      align-self: center;
+      margin: 0 4px;
     }
   }
+}
+
+// Hover tooltip only: an invisible strip over the gap between the seat and the
+// tooltip, so the tooltip stays open while the cursor moves to it. In the React
+// lib the arrow covers this gap the same way. 1px longer than the gap, because
+// of rounding.
+.jets-tooltip--hover::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--arrow-left, 50%);
+  width: 32px;
+  height: 15px;
+  transform: translateX(-50%);
+}
+
+.jets-tooltip--hover.jets-tooltip--below::before {
+  top: auto;
+  bottom: 100%;
+}
+
+// Right of the seat there is no gap; left of it the gap is 8px.
+.jets-tooltip--hover.jets-tooltip--horizontal::before {
+  top: var(--arrow-top, 50%);
+  left: 100%;
+  width: 11px;
+  height: 32px;
+  transform: translateY(-50%);
+}
+
+.jets-tooltip--hover.jets-tooltip--horizontal:not(.jets-tooltip--to-left)::before {
+  display: none;
 }
 
 .jets-tooltip--body {
@@ -76,25 +160,6 @@
   // Defensive (see .jets-btn): keep colorTheme.fontFamily reaching the title
   // even if a host app introduces a child-targeted selector that re-pins it.
   font-family: inherit;
-}
-
-.jets-tooltip--close-btn {
-  background: none;
-  border: none;
-  // UA stylesheet sets `button { font-family: ... }`, breaking the cascade
-  // from .jets-tooltip / .jets-seat-map. Re-establish inheritance so
-  // colorTheme.fontFamily reaches the close button glyph.
-  font-family: inherit;
-  cursor: pointer;
-  padding: 2px;
-  margin-left: 8px;
-  color: #999;
-  line-height: 1;
-  flex-shrink: 0;
-
-  &:hover {
-    color: #333;
-  }
 }
 
 .jets-tooltip--header-price {
@@ -153,6 +218,7 @@
   }
 }
 
+.jets-tooltip--amenity-title,
 .jets-tooltip--amenity-text {
   line-height: 1.3;
   // Defensive (see .jets-tooltip--header-title).

@@ -20,7 +20,19 @@ export type TLang =
   | 'PL'
   | 'CS'
   | 'UK'
-  | 'VI';
+  | 'VI'
+  | 'BG'
+  | 'DA'
+  | 'EL'
+  | 'ET'
+  | 'HE'
+  | 'HU'
+  | 'ID'
+  | 'LT'
+  | 'LV'
+  | 'NO'
+  | 'RO'
+  | 'SV';
 export type TUnits = 'metric' | 'imperials';
 
 // ─── Seat types ───────────────────────────────────────────────────────────────
@@ -46,6 +58,10 @@ export interface IFlight {
   planeCode?: number | string;
   startRow?: string;
   endRow?: string;
+  /** Exit row numbers on the left side; the API looks for a seat map with such exit rows. */
+  exitRowsLeft?: number[];
+  /** Exit row numbers on the right side; the API looks for a seat map with such exit rows. */
+  exitRowsRight?: number[];
 }
 
 // ─── Color theme ──────────────────────────────────────────────────────────────
@@ -299,11 +315,12 @@ export interface IConfig {
    * source API places them with overlap. The preparer only adjusts a bulk when
    * it actually overlaps a row — already-spaced layouts pass through untouched.
    *
-   * Default is `4` (≈2–3 px at typical deck scale). Pass `0` to disable the
-   * collision pass and use the raw API coordinates verbatim. Increase to grow
-   * the visible separation between seats and partitions; the algorithm will
-   * silently skip a bulk whose adjustment would shrink it below half its
-   * original height.
+   * Default is `0`: the collision pass is off and bulks use the raw API
+   * coordinates, like the React lib (seats may overlap a bulk, as there).
+   * A value above `0` turns it on: a bulk that overlaps a row is moved / made
+   * smaller so that this gap stays between them (`4` is about 2-3 px at typical deck
+   * scale, the default before). The algorithm silently skips a bulk whose
+   * adjustment would shrink it below 8 units or 20 % of its original height.
    */
   partitionGap?: number;
 }
@@ -322,8 +339,10 @@ export interface IPassenger {
    *                    only carried a numeric price) keep type-checking.
    *   - `currency`   — the currency sign carried into the formatted `price`.
    *   - `priceValue` — the raw numeric price.
+   *
+   * `null` in the events when the passenger has no seat any more (React parity).
    */
-  seat?: { price?: string | number; seatLabel: string; currency?: string; priceValue?: number };
+  seat?: { price?: string | number; seatLabel: string; currency?: string; priceValue?: number } | null;
   passengerType?: TPassengerType;
   passengerLabel?: string;
   passengerColor?: string;
@@ -416,15 +435,17 @@ export interface ISeatData {
   color?: string;
   originalColor?: string;
   rotation?: TSeatRotation;
-  passenger?: IPassenger;
+  /** `null` (or no key) when nobody holds the seat. */
+  passenger?: IPassenger | null;
   /**
    * Internally the lib treats `price` as a number. On the public emit payload
    * (`tooltipRequested.seat`) it is replaced with the formatted string
    * `${currency} ${priceValue}` (e.g. '$ 29') — see `priceValue` for the
    * raw number. Typed loose so both internal and emit shapes type-check.
+   * `null` in the seat events of an unavailable seat.
    */
-  price?: number | string;
-  /** Raw numeric price exposed on the public emit payload. */
+  price?: number | string | null;
+  /** Raw numeric price, set with `availability`: `0` when the seat has no price. */
   priceValue?: number;
   /** Currency symbol or code (e.g. '$', 'EUR'). */
   currency?: string;
@@ -441,6 +462,12 @@ export interface ISeatData {
   score?: number;
   seatWidth?: number;
   seatHeight?: number;
+  /** Fields of the API seat, as the API sends them. Ready texts are in `measurements`. */
+  pitch?: string | number;
+  width?: string | number;
+  recline?: string | number;
+  additionalFeatures?: Record<string, string>;
+  seatClass?: string;
 }
 
 // ─── Rendered row ─────────────────────────────────────────────────────────────
@@ -522,6 +549,13 @@ export interface ITooltipData {
    *  on-screen while the map itself is rotated 90deg. `top`/`left` then carry
    *  the seat's layout-space position (immune to the CSS rotation). */
   horizontal?: boolean;
+  /** Horizontal layout only: the seat's box relative to the map container, in px. */
+  seatBox?: { left: number; right: number; top: number; bottom: number };
+  /** Horizontal layout only: the map container's on-screen height, in px. */
+  mapHeight?: number;
+  /** Horizontal layout only: the seat is in the right half of the element around the map, so the
+   *  tooltip opens to the left of the seat when it fits there. */
+  preferLeft?: boolean;
 }
 
 // ─── Events ──────────────────────────────────────────────────────────────────
@@ -545,16 +579,19 @@ export interface IAvailableSeatsData {
 }
 
 /**
- * Payload of `seatMapInited` event — initial layout data emitted once the
- * seatmap is rendered for the first time. Matches React's onSeatMapInited.
+ * Payload of `seatMapInited` event — layout data emitted when the seatmap is
+ * rendered and again after a `config.width` change. Matches React's onSeatMapInited.
  *
  * When the seatmap fails to load, `seatMapInited` still fires (React parity):
  * `error` carries the message and the layout fields are `undefined`.
  */
 export interface IInitialLayoutData {
-  /** Native (unscaled) height of the active deck. Multiply by `scaleFactor` for actual rendered pixels. `undefined` on error. */
+  /**
+   * Native (unscaled) height of the whole plane: all decks, nose and tail, spacing. For the deck on screen use
+   * `layoutUpdated`. `horizontal: true` swaps height and width. `undefined` on error.
+   */
   heightInPx?: number;
-  /** Native (unscaled) plane width. Multiply by `scaleFactor` for actual rendered pixels. `undefined` on error. */
+  /** Native (unscaled) outer width of the plane. `horizontal: true` swaps height and width. `undefined` on error. */
   widthInPx?: number;
   scaleFactor?: number;
   decksCount?: number;
@@ -580,7 +617,12 @@ export interface IInitialLayoutData {
 
 /** Payload of `layoutUpdated` event — emitted whenever the layout is recomputed. */
 export interface ILayoutData {
+  /**
+   * Native (unscaled) height of the plane as shown: the deck on screen (all decks with `singleDeckMode: false`), nose
+   * and tail, spacing. `horizontal: true` swaps height and width.
+   */
   heightInPx: number;
+  /** Native (unscaled) outer width of the plane. `horizontal: true` swaps height and width. */
   widthInPx: number;
   scaleFactor: number;
   decksCount: number;
@@ -635,6 +677,10 @@ export interface IApiFlightRequest {
   planeCode?: number | string;
   startRow?: string;
   endRow?: string;
+  /** Exit row numbers on the left side; the API looks for a seat map with such exit rows. */
+  exitRowsLeft?: number[];
+  /** Exit row numbers on the right side; the API looks for a seat map with such exit rows. */
+  exitRowsRight?: number[];
   lang?: TLang;
   units?: TUnits;
 }
@@ -781,6 +827,11 @@ export interface IApiSeatmapResponse {
     usbPort?: boolean;
     powerOutlet?: boolean;
   };
+  /**
+   * Amenities per cabin class (keyed by class code: F, B, P, E). When set, a seat shows the amenities
+   * of its own class and the flight-level ones above are not used.
+   */
+  amenitiesByClass?: Record<string, Pick<IApiSeatmapResponse, 'entertainment' | 'wifi' | 'power'>>;
 }
 
 // ─── Legacy types ─────────────────────────────────────────────────────────────

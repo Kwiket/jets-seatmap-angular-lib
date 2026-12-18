@@ -152,7 +152,8 @@ function seatName(seat: ISeatData): string {
 function hasFeatureMatching(seat: ISeatData, predicate: (f: ISeatFeature) => boolean): boolean {
   const lists: Array<ISeatFeature[] | undefined> = [seat.features, seat.additionalProps, seat.measurements];
   for (const list of lists) {
-    if (!list) continue;
+    // Skip anything that is not an array (e.g. a raw features map) so building the label never throws.
+    if (!Array.isArray(list)) continue;
     for (const feature of list) {
       if (predicate(feature)) return true;
     }
@@ -176,7 +177,7 @@ function hasExitRow(seat: ISeatData): boolean {
   return hasFeatureMatching(seat, f => f.key === 'exitRow' || f.title === 'Exit row');
 }
 
-function passengerLabel(p?: IPassenger): string {
+function passengerLabel(p?: IPassenger | null): string {
   if (!p) return '';
   return p.passengerLabel?.trim() || p.abbr?.trim() || '';
 }

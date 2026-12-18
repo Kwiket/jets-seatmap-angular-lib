@@ -29,7 +29,8 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (data.type === 'seat') {
+    <!-- Grid roles, aria attributes and tab stops only with config.wcag.gridSemantics (same as the React lib). -->
+    @if (data.type === 'seat' && gridSemantics) {
       <button
         #seatEl
         type="button"
@@ -50,78 +51,33 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
         (mouseenter)="onMouseEnter($event)"
         (mouseleave)="onMouseLeave($event)"
       >
-        @if (!showUnavailableCross) {
-          <div
-            class="jets-seat__number"
-            [class]="'jets-seat__number ST-' + (data.seatIconType ?? 0)"
-            [style.font-size.px]="labelFontSize"
-            [style.color]="seatLabelColor"
-            [style.text-shadow]="seatLabelTextShadow"
-            [style.transform]="counterRotation"
-          >
-            {{ seatLabel }}
-          </div>
-        }
-        <div
-          class="jets-seat__svg"
-          aria-hidden="true"
-          [style.transform]="svgScaleTransform"
-          [innerHTML]="svgContent"
-        ></div>
-        @if (showUnavailableCross) {
-          <div
-            class="jets-seat__cross"
-            aria-hidden="true"
-            [class]="'jets-seat__cross ST-' + (data.seatIconType ?? 0)"
-            [style.color]="unavailableCrossColor"
-            [style.font-size.px]="labelFontSize"
-            [style.transform]="counterRotation"
-          >
-            <svg viewBox="0 0 100 100" width="1.6em" height="1.6em">
-              <line x1="22" y1="22" x2="78" y2="78" stroke="currentColor" stroke-width="9" stroke-linecap="round" />
-              <line x1="78" y1="22" x2="22" y2="78" stroke="currentColor" stroke-width="9" stroke-linecap="round" />
-            </svg>
-          </div>
-        }
-        @if (data.passenger && !useSelectedStrokeMode) {
-          <div
-            class="jets-seat__passenger"
-            aria-hidden="true"
-            [style.background-color]="passengerBadgeColor"
-            [style.color]="passengerBadgeLabelColor"
-            [style.width.px]="badgeSize"
-            [style.height.px]="badgeSize"
-            [style.font-size.px]="badgeFontSize"
-            [style.transform]="counterRotation"
-            [style.border]="badgeBorder"
-          >
-            {{ data.passenger.abbr }}
-          </div>
-        }
-        @if (showPriceLabel) {
-          <div
-            class="jets-seat__price"
-            aria-hidden="true"
-            [title]="priceTooltip"
-            [style.--seat-scale]="scale"
-            [style.max-width.px]="seatWidth"
-            [style.transform]="counterRotation"
-          >
-            <strong class="currency">{{ currencySymbol }}</strong>
-            <span class="priceValue">{{ data.price }}</span>
-          </div>
-        }
+        <ng-container *ngTemplateOutlet="seatContent" />
       </button>
+    } @else if (data.type === 'seat') {
+      <div
+        #seatEl
+        [class]="seatClasses"
+        [attr.data-seat-number]="data.number || null"
+        [style.width.px]="seatWidth"
+        [style.height.px]="seatHeight"
+        [style.flex-shrink]="0"
+        [style.transform]="seatTransform"
+        (click)="onClick($event)"
+        (mouseenter)="onMouseEnter($event)"
+        (mouseleave)="onMouseLeave($event)"
+      >
+        <ng-container *ngTemplateOutlet="seatContent" />
+      </div>
     } @else {
       <div
         #seatEl
-        role="gridcell"
+        [attr.role]="gridSemantics ? 'gridcell' : null"
         [class]="seatClasses"
         [attr.data-seat-number]="data.number || null"
-        [attr.aria-label]="nonSeatAriaLabel"
-        [attr.aria-colindex]="colIndex ?? null"
-        [attr.aria-rowindex]="rowIndex ?? null"
-        [attr.tabindex]="effectiveTabindex"
+        [attr.aria-label]="gridSemantics ? nonSeatAriaLabel : null"
+        [attr.aria-colindex]="gridSemantics ? (colIndex ?? null) : null"
+        [attr.aria-rowindex]="gridSemantics ? (rowIndex ?? null) : null"
+        [attr.tabindex]="gridSemantics ? effectiveTabindex : null"
         [style.width.px]="seatWidth"
         [style.height.px]="seatHeight"
         [style.flex-shrink]="0"
@@ -133,6 +89,70 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
         <!-- aisle/empty/index: no interactive content -->
       </div>
     }
+
+    <ng-template #seatContent>
+      @if (!showUnavailableCross) {
+        <div
+          class="jets-seat__number"
+          [class]="'jets-seat__number ST-' + (data.seatIconType ?? 0)"
+          [style.font-size.px]="labelFontSize"
+          [style.color]="seatLabelColor"
+          [style.text-shadow]="seatLabelTextShadow"
+          [style.transform]="counterRotation"
+        >
+          {{ seatLabel }}
+        </div>
+      }
+      <div
+        class="jets-seat__svg"
+        aria-hidden="true"
+        [style.transform]="svgScaleTransform"
+        [innerHTML]="svgContent"
+      ></div>
+      @if (showUnavailableCross) {
+        <div
+          class="jets-seat__cross"
+          aria-hidden="true"
+          [class]="'jets-seat__cross ST-' + (data.seatIconType ?? 0)"
+          [style.color]="unavailableCrossColor"
+          [style.font-size.px]="labelFontSize"
+          [style.transform]="counterRotation"
+        >
+          <svg viewBox="0 0 100 100" width="1.6em" height="1.6em">
+            <line x1="22" y1="22" x2="78" y2="78" stroke="currentColor" stroke-width="9" stroke-linecap="round" />
+            <line x1="78" y1="22" x2="22" y2="78" stroke="currentColor" stroke-width="9" stroke-linecap="round" />
+          </svg>
+        </div>
+      }
+      @if (data.passenger && !useSelectedStrokeMode) {
+        <div
+          class="jets-seat__passenger"
+          aria-hidden="true"
+          [style.background-color]="passengerBadgeColor"
+          [style.color]="passengerBadgeLabelColor"
+          [style.width.px]="badgeSize"
+          [style.height.px]="badgeSize"
+          [style.font-size.px]="badgeFontSize"
+          [style.transform]="counterRotation"
+          [style.border]="badgeBorder"
+        >
+          {{ data.passenger.abbr }}
+        </div>
+      }
+      @if (showPriceLabel) {
+        <div
+          class="jets-seat__price"
+          aria-hidden="true"
+          [title]="priceTooltip"
+          [style.--seat-scale]="scale"
+          [style.max-width.px]="seatWidth"
+          [style.transform]="counterRotation"
+        >
+          <strong class="currency">{{ currencySymbol }}</strong>
+          <span class="priceValue">{{ data.price }}</span>
+        </div>
+      }
+    </ng-template>
   `,
   styleUrls: ['./jets-seat.component.scss'],
 })
@@ -187,6 +207,12 @@ export class JetsSeatComponent implements OnChanges {
    * visuals. The parent maps this from `config.wcag.defaultColorTheme`.
    */
   @Input() wcagPalette = false;
+  /**
+   * `config.wcag.gridSemantics`. When true the seat is a `button` grid cell with
+   * its aria attributes and tab stop; when false (default) every cell is a plain
+   * `div` with none of them, same as the React lib.
+   */
+  @Input() gridSemantics = false;
 
   @Output() seatClick = new EventEmitter<{
     seat: ISeatData;
@@ -480,19 +506,26 @@ export class JetsSeatComponent implements OnChanges {
     // aria-disabled gates the click because we deliberately render a native
     // <button> without the `disabled` attribute (see ariaDisabled docs above).
     if (this.ariaDisabled === true) return;
-    if (!this._isInteractive()) return;
+    // React parity (JetsSeat.js `handleClick`): a click on a seat that is not
+    // interactive is ignored only with grid semantics on. With them off it still
+    // reaches the map, which emits `tooltipRequested` without opening a tooltip.
+    if (!this._isInteractive() && (this.gridSemantics || this.data.type !== ENTITY_TYPE_MAP.seat)) return;
+    // Safari / Firefox do not focus a <button> on click: focus it so arrow keys
+    // start from the clicked seat. preventScroll avoids a page jump.
+    if (this.gridSemantics && this.data.type === ENTITY_TYPE_MAP.seat) {
+      this.seatEl.nativeElement.focus({ preventScroll: true });
+    }
     this.seatClick.emit({ seat: this.data, element: this.seatEl.nativeElement, event });
   }
 
   onMouseEnter(event: Event): void {
-    if (this.ariaDisabled === true) return;
-    if (!this._isInteractive()) return;
+    // React parity (JetsSeat.js): also for a seat that is not available.
+    if (this.data.type !== ENTITY_TYPE_MAP.seat) return;
     this.seatMouseEnter.emit({ seat: this.data, element: this.seatEl.nativeElement, event });
   }
 
   onMouseLeave(event: Event): void {
-    if (this.ariaDisabled === true) return;
-    if (!this._isInteractive()) return;
+    if (this.data.type !== ENTITY_TYPE_MAP.seat) return;
     this.seatMouseLeave.emit({ seat: this.data, element: this.seatEl.nativeElement, event });
   }
 
@@ -565,10 +598,10 @@ export class JetsSeatComponent implements OnChanges {
         fillColor = theme.seatSelectedStrokeColor
           ? force || availOverride
             ? (theme.seatAvailableColor ?? def.seatAvailableColor)
-            : (this.data.originalColor ?? this.data.color ?? theme.seatAvailableColor ?? def.seatAvailableColor)
+            : (this.data.color ?? this.data.originalColor ?? theme.seatAvailableColor ?? def.seatAvailableColor)
           : force || selOverride
             ? (theme.seatSelectedColor ?? def.seatSelectedColor)
-            : (this.data.originalColor ?? this.data.color ?? theme.seatAvailableColor ?? def.seatAvailableColor);
+            : (this.data.color ?? this.data.originalColor ?? theme.seatAvailableColor ?? def.seatAvailableColor);
         break;
       case 'preferred':
         fillColor = theme.seatPreferredColor ?? def.seatPreferredColor;

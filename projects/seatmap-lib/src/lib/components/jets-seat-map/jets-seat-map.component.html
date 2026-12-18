@@ -1,13 +1,11 @@
-<ng-container *ngTemplateOutlet="seatmapHeader" />
 <ng-container *ngTemplateOutlet="seatmapContent" />
 
 <ng-template #seatmapContent>
-  <section
-    class="jets-seat-map__region"
-    [attr.role]="wcagFlags.landmarksAndSkipLink ? 'region' : null"
-    [attr.aria-labelledby]="wcagFlags.landmarksAndSkipLink ? mapHeadingId : null"
-  >
-    @if (wcagFlags.landmarksAndSkipLink) {
+  <!-- The region landmark, heading and skip link exist only with
+       config.wcag.landmarksAndSkipLink; with it off the map renders unwrapped
+       (same as the React lib). -->
+  @if (wcagFlags.landmarksAndSkipLink) {
+    <section class="jets-seat-map__region" role="region" [attr.aria-labelledby]="mapHeadingId">
       <!-- Visually-hidden landmark heading (region name for AT) -->
       <h2 [id]="mapHeadingId" class="jets-seat-map__heading">{{ mapHeadingText }}</h2>
 
@@ -16,220 +14,222 @@
       <a class="jets-seat-map__skip-link" [attr.href]="'#' + afterId" (click)="onSkipLinkClick($event)">{{
         skipLinkLabel
       }}</a>
-    }
 
-    <div
-      #mapContainer
-      class="jets-seat-map"
-      [class.jets-seat-map--horizontal]="resolvedConfig.horizontal"
-      [attr.id]="deckPanelId"
-      role="tabpanel"
-      [attr.aria-labelledby]="activeDeckTabId"
-      [style.width.px]="effectiveView === 'list' ? null : (horizontalContainerWidth ?? resolvedConfig.width)"
-      [style.height.px]="effectiveView === 'list' ? null : horizontalContainerHeight"
-      [style.background-color]="resolvedConfig.colorTheme?.seatMapBackgroundColor"
-      [style.font-family]="resolvedConfig.colorTheme?.fontFamily || null"
-      (click)="onMapClick($event)"
-      (keydown)="onGridKeydown($event)"
-      (focusin)="onGridFocusin($event)"
-    >
-      <!-- Built-in tooltip (or user-provided override).
-         (mouseenter)/(mouseleave) implement SC 1.4.13 "hoverable" — moving
-         the cursor from the seat into the tooltip cancels the delayed close
-         scheduled by `onSeatMouseLeave`, so in-tooltip buttons remain
-         clickable. (keydown.escape) implements SC 1.4.13 "dismissable" when
+      <ng-container *ngTemplateOutlet="seatmapMap" />
+
+      <!-- Skip-link target: focusable wrapper element keyboard users land on
+           after pressing the skip link. tabindex="-1" makes it programmatically
+           focusable without entering the regular tab order. -->
+      <span [id]="afterId" tabindex="-1" class="jets-seat-map__after"></span>
+    </section>
+  } @else {
+    <ng-container *ngTemplateOutlet="seatmapMap" />
+  }
+</ng-template>
+
+<ng-template #seatmapMap>
+  <div
+    #mapContainer
+    class="jets-seat-map"
+    [class.jets-seat-map--horizontal]="resolvedConfig.horizontal"
+    [style.width.px]="
+      effectiveView === 'list' ? resolvedConfig.width : (horizontalContainerWidth ?? resolvedConfig.width)
+    "
+    [style.max-width]="effectiveView === 'list' ? '100%' : null"
+    [style.height.px]="effectiveView === 'list' ? null : horizontalContainerHeight"
+    [style.background-color]="resolvedConfig.colorTheme?.seatMapBackgroundColor"
+    [style.font-family]="resolvedConfig.colorTheme?.fontFamily || null"
+    (click)="onMapClick($event)"
+    (keydown)="onGridKeydown($event)"
+    (focusin)="onGridFocusin($event)"
+  >
+    <!-- Built-in tooltip (or user-provided override).
+         (mouseleave) closes a hover tooltip at once; moving the cursor from
+         the seat into the tooltip keeps it open (see `onSeatMouseLeave`).
+         (keydown.escape) implements SC 1.4.13 "dismissable" when
          focus is INSIDE the tooltip (e.g. on the Select / Cancel buttons)
          — the global Escape handler on the grid only fires when focus is
          still on a seat.
          The override branch is wrapped in a host <div> so it can carry the
          same event bindings as the built-in tooltip; *ngComponentOutlet
          can't take event bindings directly. -->
-      @if (activeTooltip && resolvedConfig.builtInTooltip !== false) {
-        @if (tooltipOverride) {
-          <div
-            class="jets-seat-map__tooltip-host"
-            (mouseenter)="onTooltipMouseEnter()"
-            (mouseleave)="onTooltipMouseLeave()"
-            (keydown.escape)="onTooltipHostEscape($event)"
-          >
-            <ng-container
-              *ngComponentOutlet="
-                tooltipOverride;
-                inputs: {
-                  data: activeTooltip,
-                  isSelectAvailable: isSelectAvailable,
-                  showActions: hasAvailability,
-                  showPrice: resolvedConfig.visibleSeatPriceLabels ?? false,
-                  colorTheme: resolvedConfig.colorTheme,
-                  rightToLeft: resolvedConfig.rightToLeft ?? false,
-                  hiddenSeatFeatures: resolvedConfig.hiddenSeatFeatures ?? [],
-                  currencyOverride: resolvedConfig.currencySign || '',
-                  showSelectRestrictionReason: wcagFlags.visibleRestrictionReason,
-                  dialogMode: wcagFlags.tooltipDialog,
-                }
-              "
-            />
-          </div>
-        } @else {
-          <sm-jets-tooltip
-            [data]="activeTooltip"
-            [isSelectAvailable]="isSelectAvailable"
-            [showActions]="hasAvailability"
-            [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
-            [colorTheme]="resolvedConfig.colorTheme"
-            [rightToLeft]="resolvedConfig.rightToLeft ?? false"
-            [hiddenSeatFeatures]="resolvedConfig.hiddenSeatFeatures ?? []"
-            [currencyOverride]="resolvedConfig.currencySign || ''"
-            [showSelectRestrictionReason]="wcagFlags.visibleRestrictionReason"
-            [dialogMode]="wcagFlags.tooltipDialog"
-            [viewOverride]="tooltipViewOverride"
-            (select)="onTooltipSelect($event)"
-            (unselect)="onTooltipUnselect($event)"
-            (close)="onTooltipClose()"
-            (mouseenter)="onTooltipMouseEnter()"
-            (mouseleave)="onTooltipMouseLeave()"
-            (keydown.escape)="onTooltipHostEscape($event)"
-          />
-        }
-      }
-
-      @if (content.length && showViewToggle) {
-        <!-- View toggle button (visible only when alternativeView is 'auto' or unset). -->
-        <button type="button" class="jets-seat-map__view-toggle" (click)="toggleView()">{{ viewToggleLabel }}</button>
-      }
-
-      @if (content.length && effectiveView === 'list') {
-        <sm-jets-seat-list
-          [content]="content"
-          [lang]="$any(lang)"
-          [colorTheme]="resolvedConfig.colorTheme"
-          [showActions]="hasAvailability"
-          [isSelectAvailable]="isSelectAvailable"
-          (seatSelected)="onTooltipSelect($event)"
-          (seatUnselected)="onTooltipUnselect($event)"
-        />
-      } @else if (content.length) {
-        <!-- Rotor: only the cabin content is rotated in horizontal mode. The
-             tooltip stays a sibling in the un-rotated .jets-seat-map so it
-             renders upright and on-screen (mirrors the React structure). -->
+    @if (activeTooltip && resolvedConfig.builtInTooltip !== false) {
+      @if (tooltipOverride) {
         <div
-          class="jets-seat-map__rotor"
-          #rotor
-          [style.transform]="mapTransform || null"
-          [style.transform-origin]="mapTransformOrigin || null"
+          class="jets-seat-map__tooltip-host"
+          (mouseleave)="onTooltipMouseLeave()"
+          (keydown.escape)="onTooltipHostEscape($event)"
         >
-          <!-- Aircraft body with decks -->
-          <sm-jets-plane-body
-            [decks]="content"
-            [colorTheme]="resolvedConfig.colorTheme"
-            [width]="fuselageBodyWidth"
-            [visibleFuselage]="showFuselage"
-            [visibleNose]="resolvedConfig.visibleNose"
-            [visibleTail]="resolvedConfig.visibleTail"
-            [noseType]="noseType"
-            [horizontal]="resolvedConfig.horizontal ?? false"
-            [rightToLeft]="resolvedConfig.rightToLeft ?? false"
-            [displayScale]="displayScale"
-          >
-            @for (deck of visibleDecks; track deck.number; let i = $index) {
-              @if (i > 0) {
-                <sm-jets-deck-separator [colorTheme]="resolvedConfig.colorTheme" />
+          <ng-container
+            *ngComponentOutlet="
+              tooltipOverride;
+              inputs: {
+                data: activeTooltip,
+                isSelectAvailable: isSelectAvailable,
+                showActions: !hideTooltipButtons,
+                showPrice: resolvedConfig.visibleSeatPriceLabels ?? false,
+                colorTheme: resolvedConfig.colorTheme,
+                rightToLeft: resolvedConfig.rightToLeft ?? false,
+                hiddenSeatFeatures: resolvedConfig.hiddenSeatFeatures ?? [],
+                currencyOverride: resolvedConfig.currencySign || '',
+                showSelectRestrictionReason: wcagFlags.visibleRestrictionReason,
+                dialogMode: wcagFlags.tooltipDialog && !hideTooltipButtons,
               }
-              <div
-                class="deck-wrapper"
-                [attr.data-deck-index]="getDeckIndex(deck)"
-                style="position: relative; width: 100%; display: flex; flex-direction: column; align-items: center"
-              >
-                <div
-                  class="deck-floor"
-                  [style.background-color]="resolvedConfig.colorTheme?.floorColor || '#555'"
-                  [style.width]="getDeckFloorWidth(deck)"
-                  [style.box-sizing]="'border-box'"
-                  [style.border-left-style]="'solid'"
-                  [style.border-right-style]="'solid'"
-                  [style.border-left-color]="getDeckFloorLiningColor()"
-                  [style.border-right-color]="getDeckFloorLiningColor()"
-                  [style.border-left-width.px]="getDeckFloorLiningWidth(deck)"
-                  [style.border-right-width.px]="getDeckFloorLiningWidth(deck)"
-                >
-                  <sm-jets-deck
-                    [deck]="deck"
-                    [lang]="lang"
-                    [showNumber]="showDeckNumbers"
-                    [colorTheme]="resolvedConfig.colorTheme"
-                    [wcagPalette]="wcagFlags.defaultColorTheme"
-                    [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
-                    [currencyOverride]="resolvedConfig.currencySign || ''"
-                    [flatBulks]="resolvedConfig.flatBulks ?? false"
-                    [bodyWidth]="resolvedConfig.width"
-                    [fuselageWidth]="fuselageBodyWidth"
-                    [visibleCabinTitles]="resolvedConfig.visibleCabinTitles !== false"
-                    [horizontalCabinTitles]="false"
-                    [cabinLabelGap]="getDeckCabinLabelGap(deck)"
-                    [seatOverride]="seatOverride"
-                    (seatClick)="onSeatClick($event)"
-                    (seatMouseEnter)="onSeatMouseEnter($event)"
-                    (seatMouseLeave)="onSeatMouseLeave($event)"
-                  />
-                </div>
-                @if (resolvedConfig.visibleWings !== false && getDeckWingsInfo(deck); as wingsInfo) {
-                  <sm-jets-wing
-                    [wingsInfo]="wingsInfo"
-                    [colorTheme]="resolvedConfig.colorTheme"
-                    [bodyWidth]="fuselageBodyWidth"
-                    [scale]="deck.scale ?? 1"
-                    [topAdjust]="getDeckWingTopAdjust(deck)"
-                  />
-                }
-              </div>
-            }
-          </sm-jets-plane-body>
+            "
+          />
         </div>
-      } @else if (isLoading) {
-        @if (notInitOverride) {
-          <ng-container *ngComponentOutlet="notInitOverride; inputs: { lang }" />
-        } @else {
-          <sm-jets-not-init [lang]="lang" />
-        }
-      } @else if (isSeatMapInited) {
-        <sm-jets-no-data [lang]="lang" />
-        @if (error) {
-          <div class="jets-seat-map__error">{{ error }}</div>
-        }
       } @else {
-        @if (notInitOverride) {
-          <ng-container *ngComponentOutlet="notInitOverride; inputs: { lang }" />
-        } @else {
-          <sm-jets-not-init [lang]="lang" />
-        }
+        <sm-jets-tooltip
+          [data]="activeTooltip"
+          [isSelectAvailable]="isSelectAvailable"
+          [showActions]="!hideTooltipButtons"
+          [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
+          [colorTheme]="resolvedConfig.colorTheme"
+          [rightToLeft]="resolvedConfig.rightToLeft ?? false"
+          [hiddenSeatFeatures]="resolvedConfig.hiddenSeatFeatures ?? []"
+          [currencyOverride]="resolvedConfig.currencySign || ''"
+          [showSelectRestrictionReason]="wcagFlags.visibleRestrictionReason"
+          [dialogMode]="wcagFlags.tooltipDialog && !hideTooltipButtons"
+          [viewOverride]="tooltipViewOverride"
+          (select)="onTooltipSelect($event)"
+          (unselect)="onTooltipUnselect($event)"
+          (close)="onTooltipClose()"
+          (mouseleave)="onTooltipMouseLeave()"
+          (keydown.escape)="onTooltipHostEscape($event)"
+        />
       }
-    </div>
-
-    @if (wcagFlags.landmarksAndSkipLink) {
-      <!-- Skip-link target: focusable wrapper element keyboard users land on
-           after pressing the skip link. tabindex="-1" makes it programmatically
-           focusable without entering the regular tab order. -->
-      <span [id]="afterId" tabindex="-1" class="jets-seat-map__after"></span>
     }
-  </section>
-</ng-template>
 
-<ng-template #seatmapHeader>
-  @if (content.length && showDeckSelector) {
-    <div
-      class="jets-seatmap-header"
-      [style.width.px]="resolvedConfig.width"
-      [style.background-color]="resolvedConfig.colorTheme?.seatMapBackgroundColor || '#fff'"
-      [style.font-family]="resolvedConfig.colorTheme?.fontFamily || null"
-    >
+    <!-- Deck selector inside the map, like the React lib: top-left, top-right
+         in RTL. Only in single-deck mode and never in the list view. -->
+    @if (showDeckSelector) {
       <sm-jets-deck-selector
         [decks]="content"
         [activeIndex]="activeDeckIndex"
         [lang]="lang"
         [colorTheme]="resolvedConfig.colorTheme"
-        [deckPanelIdBase]="deckPanelIdBase"
+        [rightToLeft]="resolvedConfig.rightToLeft ?? false"
+        [switchSemantics]="wcagFlags.landmarksAndSkipLink"
         (selectDeck)="onDeckSelect($event)"
       />
-    </div>
-  }
+    }
+
+    @if (content.length && showViewToggle) {
+      <!-- View toggle button (visible only when alternativeView is 'auto' or unset).
+           In RTL it moves to the left, like the React lib. -->
+      <button
+        type="button"
+        class="jets-seat-map__view-toggle"
+        [class.jets-seat-map__view-toggle--rtl]="resolvedConfig.rightToLeft"
+        (click)="toggleView()"
+      >
+        {{ viewToggleLabel }}
+      </button>
+    }
+
+    @if (content.length && effectiveView === 'list') {
+      <sm-jets-seat-list
+        [content]="content"
+        [lang]="$any(lang)"
+        [colorTheme]="resolvedConfig.colorTheme"
+        [isSelectAvailable]="isSelectAvailable"
+        [currencySign]="resolvedConfig.currencySign || ''"
+        [selectDisabledReason]="listSelectDisabledReason"
+        (seatSelected)="onTooltipSelect($event)"
+        (seatUnselected)="onTooltipUnselect($event)"
+      />
+    } @else if (content.length) {
+      <!-- Rotor: only the cabin content is rotated in horizontal mode. The
+             tooltip stays a sibling in the un-rotated .jets-seat-map so it
+             renders upright and on-screen (mirrors the React structure). -->
+      <div
+        class="jets-seat-map__rotor"
+        #rotor
+        [style.transform]="mapTransform || null"
+        [style.transform-origin]="mapTransformOrigin || null"
+      >
+        <!-- Aircraft body with decks -->
+        <sm-jets-plane-body
+          [decks]="content"
+          [colorTheme]="resolvedConfig.colorTheme"
+          [width]="fuselageBodyWidth"
+          [visibleFuselage]="showFuselage"
+          [visibleNose]="resolvedConfig.visibleNose"
+          [visibleTail]="resolvedConfig.visibleTail"
+          [noseType]="noseType"
+          [horizontal]="resolvedConfig.horizontal ?? false"
+          [rightToLeft]="resolvedConfig.rightToLeft ?? false"
+          [displayScale]="displayScale"
+        >
+          @for (deck of visibleDecks; track deck.number; let i = $index) {
+            @if (i > 0) {
+              <sm-jets-deck-separator [colorTheme]="resolvedConfig.colorTheme" />
+            }
+            <div
+              class="deck-wrapper"
+              [attr.data-deck-index]="getDeckIndex(deck)"
+              style="position: relative; width: 100%; display: flex; flex-direction: column; align-items: center"
+            >
+              <div
+                class="deck-floor"
+                [style.background-color]="resolvedConfig.colorTheme?.floorColor || '#555'"
+                [style.width]="getDeckFloorWidth(deck)"
+                [style.box-sizing]="'border-box'"
+                [style.border-left-style]="'solid'"
+                [style.border-right-style]="'solid'"
+                [style.border-left-color]="getDeckFloorLiningColor()"
+                [style.border-right-color]="getDeckFloorLiningColor()"
+                [style.border-left-width.px]="getDeckFloorLiningWidth(deck)"
+                [style.border-right-width.px]="getDeckFloorLiningWidth(deck)"
+              >
+                <sm-jets-deck
+                  [deck]="deck"
+                  [lang]="lang"
+                  [showNumber]="showDeckNumbers"
+                  [colorTheme]="resolvedConfig.colorTheme"
+                  [wcagPalette]="wcagFlags.defaultColorTheme"
+                  [showPrice]="resolvedConfig.visibleSeatPriceLabels ?? false"
+                  [currencyOverride]="resolvedConfig.currencySign || ''"
+                  [flatBulks]="resolvedConfig.flatBulks ?? false"
+                  [bodyWidth]="resolvedConfig.width"
+                  [fuselageWidth]="fuselageBodyWidth"
+                  [visibleCabinTitles]="resolvedConfig.visibleCabinTitles !== false"
+                  [horizontalCabinTitles]="false"
+                  [cabinLabelGap]="getDeckCabinLabelGap(deck)"
+                  [seatOverride]="seatOverride"
+                  [gridSemantics]="wcagFlags.gridSemantics"
+                  (seatClick)="onSeatClick($event)"
+                  (seatMouseEnter)="onSeatMouseEnter($event)"
+                  (seatMouseLeave)="onSeatMouseLeave($event)"
+                />
+              </div>
+              @if (resolvedConfig.visibleWings !== false && getDeckWingsInfo(deck); as wingsInfo) {
+                <sm-jets-wing
+                  [wingsInfo]="wingsInfo"
+                  [colorTheme]="resolvedConfig.colorTheme"
+                  [bodyWidth]="fuselageBodyWidth"
+                  [scale]="deck.scale ?? 1"
+                  [topAdjust]="getDeckWingTopAdjust(deck)"
+                />
+              }
+            </div>
+          }
+        </sm-jets-plane-body>
+      </div>
+    } @else if (isLoading) {
+      @if (notInitOverride) {
+        <ng-container *ngComponentOutlet="notInitOverride; inputs: { lang }" />
+      } @else {
+        <sm-jets-not-init [lang]="lang" />
+      }
+    } @else if (isSeatMapInited) {
+      <sm-jets-no-data [lang]="lang" />
+    } @else {
+      @if (notInitOverride) {
+        <ng-container *ngComponentOutlet="notInitOverride; inputs: { lang }" />
+      } @else {
+        <sm-jets-not-init [lang]="lang" />
+      }
+    }
+  </div>
 </ng-template>

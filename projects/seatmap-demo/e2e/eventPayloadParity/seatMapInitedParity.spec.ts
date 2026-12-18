@@ -6,9 +6,9 @@ import { applyConfigAndReady } from '../helpers/demo';
  * Visual proof that the `seatMapInited` (a.k.a. `onSeatMapInited`) payload now
  * matches the React contract:
  *
- *   - `heightInPx` / `widthInPx` are NATIVE (unscaled) — multiplying each by
- *     `scaleFactor` reproduces the rendered DOM size. When `scaleFactor === 1`
- *     the values are the rendered pixel sizes 1:1.
+ *   - `heightInPx` / `widthInPx` are NATIVE (unscaled) and cover the whole
+ *     plane: all decks, nose and tail. Multiplied by `scaleFactor` they are
+ *     close to the rendered size, not equal to it.
  *   - `availabilityData` key is always present (mirrors React); `undefined`
  *     when no `availability` Input is provided.
  *   - `error` key is OMITTED when there is no error (React parity — previously
@@ -44,8 +44,7 @@ test('seatMapInited payload — React parity proof', async ({ page }) => {
   const captured = await page.evaluate(() => {
     const w = window as Window & { __lastSeatMapInited?: Record<string, unknown> };
     const raw = w.__lastSeatMapInited!;
-    // Independent measurement of the rendered DOM. Used to verify the
-    // invariant `native × scaleFactor === actual rendered pixels`.
+    // Independent measurement of the rendered DOM: the deck without nose and tail.
     const container = document.querySelector('.jets-seat-map') as HTMLElement | null;
     const deck = document.querySelector(
       `.deck-wrapper[data-deck-index="${raw['currentDeckIndex'] ?? 0}"]`
@@ -80,10 +79,10 @@ test('seatMapInited payload — React parity proof', async ({ page }) => {
   expect(typeof payload.widthInPx).toBe('number');
   expect(typeof payload.scaleFactor).toBe('number');
 
-  // Invariant: native × scale ≈ rendered. Allow 1px tolerance for sub-pixel
-  // rounding between getBoundingClientRect and the lib's internal measurement.
-  expect(Math.abs(payload.heightInPx * payload.scaleFactor - renderedHeight)).toBeLessThanOrEqual(1);
-  expect(Math.abs(payload.widthInPx * payload.scaleFactor - renderedWidth)).toBeLessThanOrEqual(1);
+  // Nose and tail are counted, so the plane is higher than its drawn deck.
+  expect(payload.heightInPx * payload.scaleFactor).toBeGreaterThan(renderedHeight);
+  // The width is close to the drawn one, not equal.
+  expect(Math.abs(payload.widthInPx * payload.scaleFactor - renderedWidth)).toBeLessThan(renderedWidth * 0.05);
 
   // New / renamed fields
   expect(keys).toContain('allCabins');
@@ -133,16 +132,16 @@ test('seatMapInited payload — React parity proof', async ({ page }) => {
 
       const checks: Array<{ label: string; pass: boolean; got: string; want: string }> = [
         {
-          label: 'heightInPx × scaleFactor ≈ rendered DOM height',
-          pass: Math.abs(computedRenderedH - renderedHeightR) <= 1,
+          label: 'heightInPx × scaleFactor > rendered deck height (nose and tail counted)',
+          pass: computedRenderedH > renderedHeightR,
           got: `${nativeH} × ${scale} = ${computedRenderedH} (DOM ${renderedHeightR})`,
-          want: `match DOM height ±1px`,
+          want: `more than the DOM deck height`,
         },
         {
           label: 'widthInPx × scaleFactor ≈ rendered DOM width',
-          pass: Math.abs(computedRenderedW - renderedWidthR) <= 1,
+          pass: Math.abs(computedRenderedW - renderedWidthR) < renderedWidthR * 0.05,
           got: `${nativeW} × ${scale} = ${computedRenderedW} (DOM ${renderedWidthR})`,
-          want: `match DOM width ±1px`,
+          want: `close to the DOM width (within 5 %)`,
         },
         {
           label: '`allCabins` present (renamed from `availableCabins`)',

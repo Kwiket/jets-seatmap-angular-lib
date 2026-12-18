@@ -37,13 +37,12 @@ import { getNativeRowBBox } from '../utils/cabin-utils';
 
 /**
  * Default native-unit gap inserted between a row's physical bbox and a
- * neighbouring bulk when the source API data places them with overlap. A few
- * native units render as 2-3 px at the typical deck scale — small enough not
- * to redraw correct layouts (the algorithm short-circuits when no overlap is
- * detected) but large enough to visibly separate the seat and the partition.
- * Override via `IConfig.partitionGap`; pass `0` to disable.
+ * neighbouring bulk when the source API data places them with overlap.
+ * `0` = off: bulks keep the size and place from the API, like the React lib.
+ * Set `IConfig.partitionGap` above `0` (e.g. `4`, about 2-3 px at the typical deck
+ * scale) to move / shrink bulks that overlap a row.
  */
-const DEFAULT_PARTITION_GAP = 4;
+const DEFAULT_PARTITION_GAP = 0;
 
 /**
  * Floor for a bulk's native height after the collision pass. If the algorithm
@@ -76,6 +75,43 @@ function sortRowsByTopOffset(deck: IApiDeck): IApiDeck {
   return { ...deck, rows: [...rows].sort((a, b) => a.topOffset! - b.topOffset!) };
 }
 
+/** Measurements may arrive inside the seat `features`; they have their own list. */
+const SEAT_MEASUREMENT_KEYS = ['pitch', 'width', 'recline'];
+
+/** Features that are a disadvantage when the API sends a bare `true` without a sign. */
+const SEAT_FEATURES_CONS = [
+  'nearGalley',
+  'nearLavatory',
+  'nearStairs',
+  'noFloorStorage',
+  'noOverheadStorage',
+  'getColdByExit',
+  'misalignedWindow',
+  'wingInWindow',
+  'limitedRecline',
+  'trayTableInArmrest',
+  'restrictedLegroom',
+];
+
+/** Display order inside a feature group. Other features follow in the API order. */
+const SEAT_FEATURES_ORDER = [
+  'audioVideo',
+  'powerOutlet',
+  'usbPort',
+  'wifiEnabled',
+  'bluetooth',
+  'extraLegroom',
+  'exitRow',
+  'bassinet',
+  ...SEAT_FEATURES_CONS,
+];
+
+/** Cabin amenities of the answer: per class code, or the same list for every seat when there are no classes. */
+interface ICabinAmenities {
+  flight: ISeatFeature[];
+  byClass?: Record<string, ISeatFeature[]>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapPreparerService {
   prepareContent(apiResponse: IApiSeatmapResponse, config: IConfig): IDeckData[] {
@@ -88,8 +124,8 @@ export class JetsSeatMapPreparerService {
     const cabinsByClass = apiResponse.cabinsByClass ?? {};
     const noseType = apiResponse.plane?.noseType;
 
-    // Collect flight-level amenities (entertainment, wifi, power)
-    const flightAmenities = this._buildFlightAmenities(apiResponse, config.lang);
+    // Cabin amenities (entertainment, wifi, power): per class, or flight-level when the answer has no classes
+    const cabinAmenities = this._buildCabinAmenities(apiResponse, config.lang);
 
     // Two-pass approach (matches React): compute nativeDeckWidth for ALL decks first,
     // then use the WIDEST deck to derive a single global scale for all decks.
@@ -106,7 +142,7 @@ export class JetsSeatMapPreparerService {
     const isNewFormat = this._isNewApiFormat(decks);
     if (isNewFormat) {
       return decks.map((deck, i) =>
-        this._prepareDeckNew(deck, i, config, noseType, flightAmenities, globalNativeDeckWidth, sideSpace)
+        this._prepareDeckNew(deck, i, config, noseType, cabinAmenities, globalNativeDeckWidth, sideSpace)
       );
     } else {
       const biggestRowSize = this._getBiggestRowSizeLegacy(decks);
@@ -118,7 +154,7 @@ export class JetsSeatMapPreparerService {
           config,
           biggestRowSize,
           noseType,
-          flightAmenities,
+          cabinAmenities,
           globalNativeDeckWidth,
           sideSpace,
           cabinsByClass
@@ -148,7 +184,7 @@ export class JetsSeatMapPreparerService {
     deckIndex: number,
     config: IConfig,
     noseType?: string,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     globalNativeDeckWidth?: number,
     sideSpace = 0
   ): IDeckData {
@@ -191,7 +227,7 @@ export class JetsSeatMapPreparerService {
         cabinTitle,
         config.lang,
         config.colorTheme,
-        flightAmenities,
+        cabinAmenities,
         config.units
       );
       if (classChanged) rendered.cabinClassCode = cabinClass.toUpperCase();
@@ -239,7 +275,7 @@ export class JetsSeatMapPreparerService {
     cabinTitle?: string,
     lang = 'EN',
     colorTheme?: import('../types').IColorTheme,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     units?: string
   ): IRowData {
     const seats = row.seats ?? [];
@@ -309,21 +345,18 @@ export class JetsSeatMapPreparerService {
       const rawSeatType = typeof s.type === 'number' ? s.type : s.seatType;
       const seatIconType = rawSeatType || rowSeatType || DEFAULT_SEAT_TYPE;
       const { features: seatFeatures, measurements } = this._prepareSeatFeaturesNew(s, lang, units);
-      // Merge flight-level amenities with per-seat amenities, dedup by feature key
-      // (icon is now an SVG string — comparing icons no longer makes sense).
-      // Measurements stay in their own array, mirroring React's shape.
-      const flightKeys = new Set(flightAmenities.map(a => a.key).filter(Boolean));
-      const seatAmenities = seatFeatures.filter(f => !f.key || !flightKeys.has(f.key));
-      const features = [...flightAmenities, ...seatAmenities];
       // React parity (data-preparer.js:371): score-range colour wins over the
       // API's `seat.color`. Resolution order: score range > class palette > API colour.
       const classCode = (row.classCode ?? row.cabinClass ?? s.classType ?? 'E').toUpperCase();
+      const features = this._mergeCabinAmenities(cabinAmenities, classCode, seatFeatures, s.features);
       const seatColor =
         JetsSeatMapPreparerService._calculateSeatColorByScore(s.score, colorTheme?.customSeatColorRanges) ??
         JetsSeatMapPreparerService._calculateSeatColorByClass(classCode, colorTheme?.customSeatColorClasses) ??
         s.color ??
         undefined;
       return {
+        // React parity (data-preparer.js `_prepareSeat`): the API fields stay on the seat.
+        ...s,
         id: `seat-${rowIndex}-${i}`,
         uniqId: genFeatureId(),
         letter,
@@ -446,67 +479,58 @@ export class JetsSeatMapPreparerService {
         value: this._convertUnit(recline, units),
       });
 
-    const f = seat.features;
-    if (!f) return { features, measurements };
-
-    // Helper: React treats any truthy value (true, '+', '-') as feature present.
-    const has = (v: unknown): boolean => v === true || v === '+' || v === '-';
-    // Positive amenity: short localized title, raw API value, icon by key (SVG).
-    const pushPositive = (key: string, apiValue: unknown, opts: { iconKey?: string; titleKey?: string } = {}) => {
-      const iconKey = opts.iconKey ?? key;
-      features.push({
-        key,
-        icon: SEAT_FEATURES_ICONS[iconKey] ?? SEAT_FEATURES_ICONS['+'] ?? '',
-        title: locale[opts.titleKey ?? key] ?? key,
-        uniqId: genFeatureId(),
-        value: typeof apiValue === 'string' && apiValue !== '+' && apiValue !== '-' ? apiValue : true,
-      });
-    };
-    // Negative amenity: title null, localized phrase moves into `value`,
-    // icon is the React "minus" glyph.
-    const pushNegative = (key: string) => {
-      features.push({
-        key,
-        icon: SEAT_FEATURES_ICONS['-'] ?? '',
-        title: null,
-        uniqId: genFeatureId(),
-        value: locale[key] ?? key,
-      });
-    };
-
-    if (has(f.audioVideo)) pushPositive('audioVideo', f.audioVideo);
-
-    // Combine power + USB into single amenity when both present.
-    const hasPower = has(f.powerOutlet);
-    const hasUsb = has(f.usbPort);
-    if (hasPower && hasUsb) {
-      pushPositive('powerOutlet', f.powerOutlet, { iconKey: 'power', titleKey: 'usbPowerPlug' });
-    } else if (hasPower) {
-      pushPositive('powerOutlet', f.powerOutlet, { iconKey: 'power', titleKey: 'powerPlug' });
-    } else if (hasUsb) {
-      pushPositive('usbPort', f.usbPort, { iconKey: 'usb', titleKey: 'usbPlug' });
-    }
-
-    // React uses `wifi` as the public feature key (not `wifiEnabled`) — see
-    // jets-seatmap-react-lib-pub/src/common/data-preparer.js:99. The raw API
-    // field is still `wifiEnabled`; only the emitted key/locale lookup change.
-    if (has(f.wifiEnabled)) pushPositive('wifi', f.wifiEnabled, { iconKey: 'wifi' });
-    if (has(f.bluetooth)) pushPositive('bluetooth', f.bluetooth);
-    if (has(f.extraLegroom)) pushPositive('extraLegroom', f.extraLegroom);
-
-    if (has(f.restrictedLegroom)) pushNegative('restrictedLegroom');
-    if (has(f.nearGalley)) pushNegative('nearGalley');
-    if (has(f.nearLavatory)) pushNegative('nearLavatory');
-    if (has((f as Record<string, unknown>)['nearStairs'])) pushNegative('nearStairs');
-    if (has(f.noFloorStorage)) pushNegative('noFloorStorage');
-    if (has((f as Record<string, unknown>)['noOverheadStorage'])) pushNegative('noOverheadStorage');
-    if (has(f.getColdByExit)) pushNegative('getColdByExit');
-    if (has(f.misalignedWindow)) pushNegative('misalignedWindow');
-    if (has(f.wingInWindow)) pushNegative('wingInWindow');
-    if (has(f.limitedRecline)) pushNegative('limitedRecline');
-    if (has(f.trayTableInArmrest)) pushNegative('trayTableInArmrest');
+    features.push(...this._buildSeatFeatures(seat.features, locale));
 
     return { features, measurements };
+  }
+
+  /**
+   * React parity (data-preparer.js): every seat feature the API sends is shown; its sign comes from the API.
+   *   - `'+'` is a pro, `'-'` is a con, any other text is shown as is.
+   *   - A bare `true` has no sign: `SEAT_FEATURES_CONS` are cons, the rest are positive.
+   * Order: general, pros, cons; inside a group `SEAT_FEATURES_ORDER` first, then the API order.
+   */
+  private _buildSeatFeatures(apiFeatures: IApiSeat['features'], locale: Record<string, string>): ISeatFeature[] {
+    if (!apiFeatures) return [];
+
+    const groups: Record<'general' | 'pros' | 'cons', ISeatFeature[]> = { general: [], pros: [], cons: [] };
+    const isFlag = (v: unknown): boolean => v === true || v === '+' || v === '-';
+
+    // Power + USB flags become one amenity when both are present.
+    const hasPower = isFlag(apiFeatures.powerOutlet);
+    const hasUsb = isFlag(apiFeatures.usbPort);
+
+    const rank = (key: string): number => {
+      const index = SEAT_FEATURES_ORDER.indexOf(key);
+      return index === -1 ? SEAT_FEATURES_ORDER.length : index;
+    };
+    const entries = Object.entries(apiFeatures).sort(([a], [b]) => rank(a) - rank(b));
+
+    for (const [key, value] of entries) {
+      if (!value || SEAT_MEASUREMENT_KEYS.includes(key)) continue;
+
+      const uniqId = genFeatureId();
+      const text = locale[key] ?? key;
+      const ownIcon = SEAT_FEATURES_ICONS[key];
+      const plusIcon = SEAT_FEATURES_ICONS['+'] ?? '';
+
+      if (key === 'powerOutlet' && hasPower) {
+        const title = locale[hasUsb ? 'usbPowerPlug' : 'powerPlug'] ?? key;
+        groups.general.push({ key, icon: SEAT_FEATURES_ICONS['power'] ?? plusIcon, title, uniqId, value: true });
+      } else if (key === 'usbPort' && hasUsb) {
+        if (hasPower) continue;
+        const title = locale['usbPlug'] ?? key;
+        groups.general.push({ key, icon: plusIcon, title, uniqId, value: true });
+      } else if (value === '-' || (value === true && SEAT_FEATURES_CONS.includes(key))) {
+        groups.cons.push({ key, icon: SEAT_FEATURES_ICONS['-'] ?? '', title: null, uniqId, value: text });
+      } else if (value === '+' || (value === true && !ownIcon)) {
+        groups.pros.push({ key, icon: plusIcon, title: text, uniqId, value: true });
+      } else {
+        groups.general.push({ key, icon: ownIcon ?? '', title: text, uniqId, value });
+      }
+    }
+
+    return [...groups.general, ...groups.pros, ...groups.cons];
   }
 
   // ─── Deck extras ────────────────────────────────────────────────────────────
@@ -562,7 +586,7 @@ export class JetsSeatMapPreparerService {
    * bottom, the bulk's height is trimmed. If either adjustment would shrink the
    * bulk below `MIN_BULK_NATIVE_HEIGHT` or below half its original height, the
    * change is reverted — better to keep the overlap than render a degenerate
-   * sliver. Pass `gap = 0` to disable the fix; the source-data semantics are
+   * sliver. `gap = 0` (the default) disables the fix; the source-data semantics are
    * never mutated, only the rendered bulk geometry.
    *
    * Both axes are in native (unscaled) API units. Bulk visual height comes from
@@ -572,8 +596,8 @@ export class JetsSeatMapPreparerService {
    * `height * bulkScale * scale` still produces the desired pixel height.
    */
   private _resolveBulkOverlaps(rows: IRowData[], bulks: IBulkData[], gap: number): IBulkData[] {
-    // gap <= 0 is the documented opt-out: skip the pass entirely so the
-    // rendered geometry matches the pre-fix behaviour bit-for-bit.
+    // gap <= 0 (the default) is off: skip the pass entirely so bulks keep the
+    // raw API geometry, like the React lib.
     if (!bulks.length || !rows.length || gap <= 0) return bulks;
 
     const rowBoxes: Array<{ top: number; bottom: number }> = [];
@@ -659,7 +683,7 @@ export class JetsSeatMapPreparerService {
     config: IConfig,
     _biggestRowSize: number,
     noseType?: string,
-    flightAmenities: ISeatFeature[] = [],
+    cabinAmenities: ICabinAmenities = { flight: [] },
     globalNativeDeckWidth?: number,
     sideSpace = 0,
     cabinsByClass: Record<string, IApiCabin> = {}
@@ -704,7 +728,7 @@ export class JetsSeatMapPreparerService {
         scale,
         rowAreaWidth,
         cabinTitle,
-        flightAmenities
+        cabinAmenities
       );
       if (classChanged) rendered.cabinClassCode = cabinClass.toUpperCase();
       // Always propagate cabinClassCode for cabin filtering
@@ -744,7 +768,7 @@ export class JetsSeatMapPreparerService {
     scale: number,
     containerWidth: number,
     cabinTitle?: string,
-    flightAmenities: ISeatFeature[] = []
+    cabinAmenities: ICabinAmenities = { flight: [] }
   ): IRowData {
     const scheme = row.seatScheme ?? '';
     const legacySeats: IApiSeatLegacy[] = row.apiSeats ?? [];
@@ -817,11 +841,6 @@ export class JetsSeatMapPreparerService {
         newSeat,
         config.units
       );
-      // Merge flight-level amenities with per-seat amenities, dedup by feature key.
-      // Measurements stay in their own array (React-aligned shape).
-      const flightKeys = new Set(flightAmenities.map(a => a.key).filter(Boolean));
-      const seatAmenities = seatFeatures.filter(f => !f.key || !flightKeys.has(f.key));
-      const features = [...flightAmenities, ...seatAmenities];
       // Legacy API seats may have extra fields (color, score, available) beyond IApiSeatLegacy
       const legacyAny = legacy as any;
       const seatScore = newSeat?.score ?? legacyAny?.score;
@@ -829,12 +848,15 @@ export class JetsSeatMapPreparerService {
       const seatAvailable = newSeat?.available ?? legacyAny?.available;
       // React parity — resolution order: score range > class palette > API colour.
       const classCode = (row.classCode ?? row.cabinClass ?? newSeat?.classType ?? 'E').toUpperCase();
+      const features = this._mergeCabinAmenities(cabinAmenities, classCode, seatFeatures, newSeat?.features);
       const seatColor =
         JetsSeatMapPreparerService._calculateSeatColorByScore(seatScore, config.colorTheme?.customSeatColorRanges) ??
         JetsSeatMapPreparerService._calculateSeatColorByClass(classCode, config.colorTheme?.customSeatColorClasses) ??
         seatApiColor ??
         undefined;
       return {
+        // React parity (data-preparer.js `_prepareSeat`): the API fields stay on the seat.
+        ...newSeat,
         id: `seat-${rowIndex}-${i}`,
         uniqId: genFeatureId(),
         letter,
@@ -934,73 +956,49 @@ export class JetsSeatMapPreparerService {
     }
 
     // New API features object
-    const nf = newSeat?.features;
-    if (nf) {
-      const has = (v: unknown): boolean => v === true || v === '+' || v === '-';
-      const isNeg = (v: unknown): boolean => v === '-';
-
-      const pushPositive = (key: string, apiValue: unknown, opts: { iconKey?: string; titleKey?: string } = {}) => {
-        const iconKey = opts.iconKey ?? key;
-        features.push({
-          key,
-          icon: SEAT_FEATURES_ICONS[iconKey] ?? SEAT_FEATURES_ICONS['+'] ?? '',
-          title: locale[opts.titleKey ?? key] ?? key,
-          uniqId: genFeatureId(),
-          value: typeof apiValue === 'string' && apiValue !== '+' && apiValue !== '-' ? apiValue : true,
-        });
-      };
-      const pushNegative = (key: string) => {
-        features.push({
-          key,
-          icon: SEAT_FEATURES_ICONS['-'] ?? '',
-          title: null,
-          uniqId: genFeatureId(),
-          value: locale[key] ?? key,
-        });
-      };
-      // For features that can go either way (extraLegroom, exitRow, bassinet): pick by API value.
-      const pushEither = (key: string, apiValue: unknown, opts: { titleKey?: string } = {}) =>
-        isNeg(apiValue) ? pushNegative(key) : pushPositive(key, apiValue, opts);
-
-      if (has(nf.audioVideo)) pushPositive('audioVideo', nf.audioVideo);
-
-      const hasPower = has(nf.powerOutlet);
-      const hasUsb = has(nf.usbPort);
-      if (hasPower && hasUsb) {
-        pushPositive('powerOutlet', nf.powerOutlet, { iconKey: 'power', titleKey: 'usbPowerPlug' });
-      } else if (hasPower) {
-        pushPositive('powerOutlet', nf.powerOutlet, {
-          iconKey: 'power',
-          titleKey: 'powerPlug',
-        });
-      } else if (hasUsb) {
-        pushPositive('usbPort', nf.usbPort, { iconKey: 'usb', titleKey: 'usbPlug' });
-      }
-
-      if (has(nf.wifiEnabled)) pushPositive('wifiEnabled', nf.wifiEnabled, { iconKey: 'wifi' });
-      if (has(nf.bluetooth)) pushPositive('bluetooth', nf.bluetooth);
-
-      if (has(nf.extraLegroom)) pushEither('extraLegroom', nf.extraLegroom, { titleKey: 'extra_legroom' });
-      if (has(nf.exitRow)) pushEither('exitRow', nf.exitRow);
-      if (has(nf.bassinet)) pushEither('bassinet', nf.bassinet);
-
-      if (has(nf.nearGalley)) pushNegative('nearGalley');
-      if (has(nf.nearLavatory)) pushNegative('nearLavatory');
-      if (has((nf as Record<string, unknown>)['nearStairs'])) pushNegative('nearStairs');
-      if (has(nf.noFloorStorage)) pushNegative('noFloorStorage');
-      if (has((nf as Record<string, unknown>)['noOverheadStorage'])) pushNegative('noOverheadStorage');
-      if (has(nf.getColdByExit)) pushNegative('getColdByExit');
-      if (has(nf.misalignedWindow)) pushNegative('misalignedWindow');
-      if (has(nf.wingInWindow)) pushNegative('wingInWindow');
-      if (has(nf.limitedRecline)) pushNegative('limitedRecline');
-      if (has(nf.trayTableInArmrest)) pushNegative('trayTableInArmrest');
-      if (has(nf.restrictedLegroom)) pushNegative('restrictedLegroom');
-    }
+    features.push(...this._buildSeatFeatures(newSeat?.features, locale));
 
     return { features, measurements };
   }
 
-  // ─── Flight-level amenities ─────────────────────────────────────────────────
+  // ─── Cabin amenities ────────────────────────────────────────────────────────
+
+  private _buildCabinAmenities(apiResponse: IApiSeatmapResponse, lang = 'EN'): ICabinAmenities {
+    const { amenitiesByClass } = apiResponse;
+    if (!amenitiesByClass) return { flight: this._buildFlightAmenities(apiResponse, lang) };
+
+    const locale = LOCALES_MAP[lang] ?? LOCALES_MAP['EN'];
+    const byClass: Record<string, ISeatFeature[]> = {};
+    for (const [classCode, { entertainment, power, wifi }] of Object.entries(amenitiesByClass)) {
+      // React parity (data-preparer.js `_mergeCabinFeatures`): only amenities that exist and have a text.
+      byClass[classCode] = Object.entries({ audioVideo: entertainment, power, wifi })
+        .filter(([, amenity]) => amenity?.exists && amenity.summary)
+        .map(([key, amenity]) => ({
+          key,
+          icon: SEAT_FEATURES_ICONS[key],
+          title: locale[key] ?? key,
+          uniqId: genFeatureId(),
+          value: amenity!.summary!,
+        }));
+    }
+    return { flight: [], byClass };
+  }
+
+  /** Cabin amenities first, then the features of the seat. One entry per feature key. */
+  private _mergeCabinAmenities(
+    { flight, byClass }: ICabinAmenities,
+    classCode: string,
+    seatFeatures: ISeatFeature[],
+    apiFeatures: IApiSeat['features']
+  ): ISeatFeature[] {
+    if (byClass) {
+      // React parity: a key the seat has itself wins, also when its value is empty.
+      const cabin = (byClass[classCode] ?? []).filter(a => !(a.key! in (apiFeatures ?? {})));
+      return [...cabin, ...seatFeatures];
+    }
+    const flightKeys = new Set(flight.map(a => a.key).filter(Boolean));
+    return [...flight, ...seatFeatures.filter(f => !f.key || !flightKeys.has(f.key))];
+  }
 
   /**
    * Build amenities from flight-level response fields (entertainment, wifi, power).
@@ -1047,7 +1045,7 @@ export class JetsSeatMapPreparerService {
       } else if (pw.usbPort) {
         amenities.push({
           key: 'usbPort',
-          icon: SEAT_FEATURES_ICONS['usb'] ?? powerIcon,
+          icon: powerIcon,
           title: locale['usbPlug'] ?? 'USB plug',
           uniqId: genFeatureId(),
           value: pw.summary ?? true,

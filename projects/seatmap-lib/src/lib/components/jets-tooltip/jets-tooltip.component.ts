@@ -1,4 +1,5 @@
 import {
+  AfterViewChecked,
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
@@ -8,11 +9,10 @@ import {
   Input,
   Output,
   Type,
-  ViewChild,
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
-import { IColorTheme, IPassenger, ISeatData, ISeatFeature, ITooltipData } from '../../types';
+import { IColorTheme, ISeatData, ISeatFeature, ITooltipData } from '../../types';
 import { LOCALES_MAP } from '../../constants';
 
 /**
@@ -70,16 +70,19 @@ let _tooltipDialogUid = 0;
     } @else {
       <div
         class="jets-tooltip"
-        [class.jets-tooltip--below]="!sidePanel && data.openBelow"
+        [class.jets-tooltip--below]="!sidePanel && data.openBelow && !data.horizontal"
         [class.jets-tooltip--side-panel]="sidePanel"
         [class.jets-tooltip--horizontal]="data.horizontal"
+        [class.jets-tooltip--hover]="!showActions && !sidePanel"
         [attr.role]="sidePanel ? 'region' : dialogMode ? 'dialog' : null"
-        [attr.aria-labelledby]="sidePanel || dialogMode ? headerTitleId : null"
-        [attr.aria-describedby]="(sidePanel || dialogMode) && describedById ? describedById : null"
-        (keydown.escape)="dialogMode ? onEscapeKey($event) : null"
+        [attr.aria-modal]="!sidePanel && dialogMode ? 'false' : null"
+        [attr.aria-label]="!sidePanel && dialogMode ? dialogLabel : null"
+        [attr.aria-labelledby]="sidePanel ? headerTitleId : null"
+        [attr.aria-describedby]="sidePanel && describedById ? describedById : null"
         (keydown)="dialogMode ? onDialogKeydown($event) : null"
         [style.top.px]="sidePanel ? null : data.top"
         [style.left.px]="data.horizontal ? data.left : null"
+        [style.max-width.px]="data.horizontal && data.mapHeight ? data.mapHeight * 1.5 : null"
         [style.--arrow-left]="sidePanel ? null : data.left + 'px'"
         [style.font-family]="colorTheme?.fontFamily || null"
         [style.--tooltip-bg]="colorTheme?.tooltipBackgroundColor || null"
@@ -98,46 +101,19 @@ let _tooltipDialogUid = 0;
                 <span [id]="headerTitleId"
                   >{{ data.seat.name || data.seat.rowName || getClassType() }} {{ data.seat.number }}</span
                 >
-                @if (hasNumericPrice() && getNumericPrice() > 0) {
+                @if (hostPrice) {
+                  <span class="jets-tooltip--header-price">{{ hostPrice }}</span>
+                } @else if (hasNumericPrice() && getNumericPrice() > 0) {
                   <span class="jets-tooltip--header-price"
                     >{{ resolvedCurrency }}{{ currencySeparator }}{{ getNumericPrice() }}</span
                   >
-                }
-                @if (getNumericPrice() === 0) {
+                } @else if (getNumericPrice() === 0) {
                   <span class="jets-tooltip--header-price">Free</span>
                 }
-                @if (!sidePanel) {
-                  <button class="jets-tooltip--close-btn" (click)="close.emit()" [attr.aria-label]="closeLabel">
-                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-                      <line
-                        x1="1"
-                        y1="1"
-                        x2="11"
-                        y2="11"
-                        stroke="currentColor"
-                        stroke-width="1.5"
-                        stroke-linecap="round"
-                      />
-                      <line
-                        x1="11"
-                        y1="1"
-                        x2="1"
-                        y2="11"
-                        stroke="currentColor"
-                        stroke-width="1.5"
-                        stroke-linecap="round"
-                      />
-                    </svg>
-                  </button>
-                }
               </div>
-              @if (data.seat.passenger?.passengerLabel) {
+              @if (passengerLine) {
                 <div class="jets-tooltip--header-passenger">
-                  {{ data.seat.passenger!.passengerLabel }}
-                </div>
-              } @else if (restrictionsLabel) {
-                <div class="jets-tooltip--header-passenger">
-                  {{ restrictionsLabel }}
+                  {{ passengerLine }}
                 </div>
               }
             </div>
@@ -151,12 +127,16 @@ let _tooltipDialogUid = 0;
                     [class.jets-tooltip--amenity-negative]="amenity.title === null"
                     [class]="amenity.cssClass || ''"
                   >
-                    <span
-                      class="jets-tooltip--amenity-icon"
-                      [class]="amenity.cssClass ? amenity.cssClass + '-icon' : ''"
-                      aria-hidden="true"
-                      [innerHTML]="safeSvg(amenity.icon)"
-                    ></span>
+                    @if (isTitleShown(amenity)) {
+                      <span class="jets-tooltip--amenity-title">{{ amenity.title }}</span>
+                    } @else {
+                      <span
+                        class="jets-tooltip--amenity-icon"
+                        [class]="amenity.cssClass ? amenity.cssClass + '-icon' : ''"
+                        aria-hidden="true"
+                        [innerHTML]="safeSvg(amenity.icon)"
+                      ></span>
+                    }
                     <span
                       class="jets-tooltip--amenity-text"
                       [class]="amenity.cssClass ? amenity.cssClass + '-label' : ''"
@@ -195,7 +175,6 @@ let _tooltipDialogUid = 0;
 
               @if (data.seat.passenger) {
                 <button
-                  #primaryActionBtn
                   class="jets-btn jets-tooltip--btn jets-select-btn"
                   [style.color]="colorTheme?.tooltipSelectButtonTextColor || ''"
                   [style.background-color]="colorTheme?.tooltipSelectButtonBackgroundColor || ''"
@@ -207,7 +186,6 @@ let _tooltipDialogUid = 0;
               } @else {
                 @let _reason = getSelectDisabledReason();
                 <button
-                  #primaryActionBtn
                   class="jets-btn jets-tooltip--btn jets-select-btn"
                   [class.jets-select-btn--aria-disabled]="_reason.disabled"
                   [style.color]="colorTheme?.tooltipSelectButtonTextColor || ''"
@@ -235,18 +213,9 @@ let _tooltipDialogUid = 0;
   `,
   styleUrls: ['./jets-tooltip.component.scss'],
 })
-export class JetsTooltipComponent implements AfterViewInit {
+export class JetsTooltipComponent implements AfterViewInit, AfterViewChecked {
   private sanitizer = inject(DomSanitizer);
   private host: ElementRef<HTMLElement> = inject(ElementRef);
-
-  /**
-   * Primary action button (Select when no passenger, Unselect when seat carries
-   * one). Used by `ngAfterViewInit` to move keyboard focus into the dialog so
-   * keyboard / AT users land on the most likely action (WCAG 2.4.3 Focus Order).
-   * Optional because the actions block is gated behind `showActions` and we
-   * must never throw when the host renders the tooltip without action buttons.
-   */
-  @ViewChild('primaryActionBtn') primaryActionBtnRef?: ElementRef<HTMLButtonElement>;
 
   /**
    * Optional override for the tooltip view (presentational layer). When provided,
@@ -278,13 +247,14 @@ export class JetsTooltipComponent implements AfterViewInit {
   @Input() showSelectRestrictionReason = false;
   /**
    * WCAG opt-in: render the (non-sidePanel) tooltip with the full dialog
-   * contract — `role="dialog"`, `aria-labelledby` + `aria-describedby` on
-   * the wrapper, and an Escape-to-close handler that's active when focus is
-   * inside the tooltip. The parent flips this via `config.wcag.tooltipDialog`.
+   * contract, like the React lib — `role="dialog"`, `aria-modal="false"` and
+   * `aria-label` (the seat title) on the wrapper, focus on the last enabled
+   * button, Arrow / Home / End move between the enabled buttons. The parent
+   * flips this via `config.wcag.tooltipDialog`.
    *
-   * Default `false`: the tooltip renders without ARIA dialog wiring and
-   * Escape inside the tooltip falls through to the host page. Sidepanel
-   * mode is unaffected — it always carries `role="region"`.
+   * Escape is not handled here: it bubbles to the seat map, which closes the
+   * tooltip only with `config.wcag.keyboardNavigation` (same as the React lib).
+   * Sidepanel mode is unaffected - it always carries `role="region"`.
    */
   @Input() dialogMode = false;
 
@@ -297,12 +267,11 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Typographic rule for the header price: single-char currency glyphs
-   * (`$`, `€`, `£`, `¥`) hug the digits, multi-char codes (`USD`, `EUR`)
-   * keep a separating space.
+   * Header price like the React lib: "<currency> <price>", always with a space
+   * ("USD 29", "€ 29"). No currency: the number only.
    */
   get currencySeparator(): string {
-    return this.resolvedCurrency.length > 1 ? ' ' : '';
+    return this.resolvedCurrency ? ' ' : '';
   }
 
   /**
@@ -353,16 +322,11 @@ export class JetsTooltipComponent implements AfterViewInit {
     return null;
   }
 
-  /**
-   * Localised label for the header close (×) button. Falls back to the English
-   * `'Close'` when the active locale is missing the `close` key.
-   *
-   * TODO(commit 17 docs): if any locale ever drops the `close` key, document
-   * the fallback policy here. (constants.ts is owned by another commit — we
-   * never edit it from here; the inline English fallback is the safety net.)
-   */
-  get closeLabel(): string {
-    return LOCALES_MAP[this.data?.lang]?.['close'] || 'Close';
+  /** Dialog name: the header title text without the price, like the React lib. */
+  get dialogLabel(): string | null {
+    const seat = this.data?.seat;
+    const title = `${seat?.name || seat?.rowName || this.getClassType()} ${seat?.number ?? ''}`.trim();
+    return title || null;
   }
 
   get locale(): Record<string, string> {
@@ -375,7 +339,8 @@ export class JetsTooltipComponent implements AfterViewInit {
 
   /** Seat dimensions (pitch, width, recline) — comes pre-split from the preparer. */
   get dimensions(): ISeatFeature[] {
-    return (this.data.seat.measurements || []).filter(f => !this.isFeatureHidden(f));
+    // React parity (TooltipGlobal.js:249): `hiddenSeatFeatures` hides features only, never measurements.
+    return this.data.seat.measurements || [];
   }
 
   /**
@@ -401,6 +366,29 @@ export class JetsTooltipComponent implements AfterViewInit {
    * The slot is shared with `data.seat.passenger.passengerLabel` — when a
    * passenger is assigned, the label wins (React `passengerLabel || restrictionsLabel`).
    */
+  /**
+   * React parity (TooltipGlobal.js:235-238, 275): for a held seat the
+   * passenger's label, else "Passenger <id>" (localized); for a free seat the
+   * restriction text.
+   */
+  get passengerLine(): string {
+    const passenger = this.data?.seat?.passenger;
+    if (passenger) return passenger.passengerLabel || `${this.locale['passenger']} ${passenger.id}`;
+    return this.restrictionsLabel;
+  }
+
+  /**
+   * React parity (service.js:150): a price the host passes in
+   * `passenger.seat.price` is shown as is in the header of the held seat.
+   * The "<currency> 0" the map itself sends for a seat without a price is not shown.
+   */
+  get hostPrice(): string | number | undefined {
+    const seat = this.data?.seat;
+    const held = seat?.passenger?.seat;
+    if (seat?.price == null && held?.priceValue === 0 && held.price === `${held.currency} 0`) return undefined;
+    return held?.price || undefined;
+  }
+
   get restrictionsLabel(): string {
     const passengerTypes = this.data?.seat?.passengerTypes;
     if (!passengerTypes?.length) return '';
@@ -443,6 +431,11 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (typeof v === 'string' && v.length > 0) return v;
     if (typeof v === 'number') return String(v);
     return amenity.title ?? null;
+  }
+
+  /** React parity (TooltipGlobal.view.js): a text feature without an icon has its title in the place of the icon. */
+  isTitleShown({ icon, title, value }: ISeatFeature): boolean {
+    return !icon && !!title && typeof value === 'string' && value.length > 0;
   }
 
   /**
@@ -498,7 +491,7 @@ export class JetsTooltipComponent implements AfterViewInit {
       return {
         disabled: true,
         reason: 'passengerTypeRestricted',
-        message: this.buildRestrictedPassengerTypeMessage(nextPassenger),
+        message: this.buildRestrictedPassengerTypeMessage(seat.passengerTypes),
       };
     }
 
@@ -534,46 +527,56 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Builds the localised "not available for {passengerType}" sentence.
-   *
-   * TODO(commit 17 docs): add 'tooltipSelectRestrictedPassengerType' key
-   * across all locales so the message body is fully localisable as one
-   * unit (currently we glue locale fragments + English fallback).
+   * React parity (`SeatMap.js` `getSelectDisabledReason`): "<seatRestrictions>: <the seat's
+   * passenger types, localized>", e.g. "The seat is only for: children, infants". No known
+   * type left: no text.
    */
-  private buildRestrictedPassengerTypeMessage(nextPassenger: IPassenger): string {
-    const loc = this.locale;
-    // Prefer the human label the host provided (e.g. "Infant"), then the
-    // localised passenger-type abbreviation (loc['INF']), then the raw code.
-    const passengerLabel =
-      nextPassenger.passengerLabel?.trim() ||
-      (nextPassenger.passengerType ? loc[nextPassenger.passengerType] : '') ||
-      nextPassenger.passengerType ||
-      'this passenger';
-    // `seatRestrictedFor` is present in every locale (commit 3). English
-    // fallback is structurally identical so we never produce broken text.
-    const prefix = loc['seatRestrictedFor'] || 'not available for';
-    // Sentence case + period: "Not available for infant passengers."
-    const sentence = `${prefix} ${passengerLabel}`;
-    return this.capitaliseFirst(sentence) + '.';
+  private buildRestrictedPassengerTypeMessage(passengerTypes: string[]): string {
+    const allowed = JetsTooltipComponent.DEFAULT_PASSENGER_TYPES;
+    const typeStrings = passengerTypes.filter(t => allowed.includes(t)).map(t => this.locale[t] || t);
+    if (!typeStrings.length) return '';
+    return `${this.locale['seatRestrictions']}: ${typeStrings.join(', ')}`;
   }
+
+  /** React parity: the locale `noPassengerToSelect` text. */
+  private buildNoPassengerLeftMessage(): string {
+    return this.locale['noPassengerToSelect'];
+  }
+
+  /** Data and size of the last horizontal placement: place again only when one of them changes. */
+  private _placed: { data: ITooltipData; width: number; height: number } | null = null;
 
   /**
-   * Builds the localised "no passenger left to seat" sentence. There is no
-   * existing locale key for this — leave a TODO so commit 17/docs can add a
-   * dedicated key across all locales. For now use an English fallback so the
-   * AT user still gets a meaningful explanation.
-   *
-   * TODO(commit 17 docs): add 'tooltipSelectNoPassengerLeft' key across all
-   * locales (constants.ts is owned by commit 4 in parallel — do not touch).
+   * Horizontal layout: place the tooltip beside the seat, like the React lib.
+   * It needs its own rendered size, so it runs after the view is checked and
+   * writes the position straight to the element (no second change detection,
+   * no visible jump). Right of the seat by default; left of the seat when the
+   * seat is in the right half (`preferLeft`) and the tooltip fits there. Top:
+   * 2.5% of the map height, moved down only as far as needed to keep the
+   * tooltip's bottom 16px below the seat top. The arrow points at the seat.
    */
-  private buildNoPassengerLeftMessage(): string {
-    // English fallback only — no locale key yet. Document the gap above.
-    return 'No passenger available to assign to this seat.';
-  }
+  ngAfterViewChecked(): void {
+    const data = this.data;
+    if (!data?.horizontal || !data.seatBox || this.sidePanel || this.viewOverride) return;
+    const tip = this.host.nativeElement.querySelector<HTMLElement>('.jets-tooltip');
+    if (!tip) return;
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const placed = this._placed;
+    if (placed && placed.data === data && placed.width === width && placed.height === height) return;
+    this._placed = { data, width, height };
 
-  private capitaliseFirst(s: string): string {
-    if (!s) return s;
-    return s.charAt(0).toUpperCase() + s.slice(1);
+    const seat = data.seatBox;
+    const margin = (data.mapHeight ?? 0) * 0.025;
+    const toLeft = !!data.preferLeft && width < seat.left;
+    const left = toLeft ? seat.left - width - 8 : seat.right;
+    const top = margin + Math.max(0, seat.top + 16 - height);
+    const arrowTop = Math.min(Math.max((seat.top + seat.bottom) / 2 - top, 16), Math.max(height - 16, 16));
+
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--arrow-top', `${arrowTop}px`);
+    tip.classList.toggle('jets-tooltip--to-left', toLeft);
   }
 
   /**
@@ -593,13 +596,11 @@ export class JetsTooltipComponent implements AfterViewInit {
     if (!this.dialogMode) return;
     setTimeout(() => {
       try {
-        // Prefer the primary action (Select / Unselect). When the seat has no
-        // actions (e.g. an info-only tooltip), fall back to the first
-        // focusable button (the × close) so focus still lands inside the
-        // dialog — otherwise it would stay on the trigger seat and arrow keys
-        // would keep moving the grid behind the open dialog.
-        const target = this.primaryActionBtnRef?.nativeElement ?? this._focusableButtons()[0];
-        target?.focus({ preventScroll: true });
+        // Like the React lib: focus the last enabled button (Select /
+        // Unselect; Cancel when Select is blocked or read-only). With no
+        // buttons at all focus stays on the trigger seat; Escape still closes.
+        const btns = this._focusableButtons();
+        btns[btns.length - 1]?.focus({ preventScroll: true });
       } catch {
         /* no-op: jsdom and old browsers may throw on focus options */
       }
@@ -607,54 +608,44 @@ export class JetsTooltipComponent implements AfterViewInit {
   }
 
   /**
-   * Focusable buttons inside the tooltip, in DOM order (× close, Cancel,
-   * Select / Unselect). Drives the auto-focus fallback and arrow-key roving.
+   * Enabled action buttons, in DOM order (Cancel, Select / Unselect). A
+   * blocked Select (`aria-disabled`) counts as disabled here, like the native
+   * `disabled` Select of the React lib. Drives the auto-focus and key roving.
    */
   private _focusableButtons(): HTMLButtonElement[] {
     return Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
+      this.host.nativeElement.querySelectorAll<HTMLButtonElement>(
+        '.jets-tooltip--btns-block button:not([disabled]):not([aria-disabled="true"])'
+      )
     );
   }
 
   /**
-   * Arrow-key roving between the dialog's buttons. The tooltip lives inside
-   * the seat-grid container, so without `stopPropagation` these keys would
-   * bubble to the grid and move seat focus out of the open dialog. Active
-   * only in dialog mode; Tab still works natively as the standard path.
+   * Key roving between the dialog's enabled buttons, like the React lib:
+   * ArrowRight / ArrowDown next, ArrowLeft / ArrowUp previous (wrapping),
+   * Home first, End last. The tooltip lives inside the seat-grid container,
+   * so `stopPropagation` keeps these keys from moving seat focus, and
+   * `preventDefault` stops the page from scrolling. Tab still works natively.
    */
   onDialogKeydown(event: KeyboardEvent): void {
     if (!this.dialogMode) return;
-    if (
-      event.key !== 'ArrowLeft' &&
-      event.key !== 'ArrowRight' &&
-      event.key !== 'ArrowUp' &&
-      event.key !== 'ArrowDown'
-    ) {
-      return;
+    const btns = this._focusableButtons();
+    if (btns.length === 0) return;
+    const active = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLButtonElement | null;
+    const current = Math.max(active ? btns.indexOf(active) : -1, 0);
+    let next: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      next = (current + 1) % btns.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      next = (current - 1 + btns.length) % btns.length;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = btns.length - 1;
     }
-    // Keep the keystroke inside the dialog regardless of how many buttons
-    // there are, so it never leaks to the grid navigation handler.
+    if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
-    const btns = this._focusableButtons();
-    if (btns.length < 2) return;
-    const active = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null;
-    const current = active ? btns.indexOf(active as HTMLButtonElement) : -1;
-    const dir = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
-    const start = current < 0 ? 0 : current;
-    const next = (start + dir + btns.length) % btns.length;
-    btns[next].focus();
-  }
-
-  /**
-   * Escape inside the tooltip closes it and stops propagation so the
-   * surrounding seat-map's global Escape handler doesn't also fire. This
-   * is the in-dialog dismiss path; the seat-map keeps its own handler as
-   * a safety net for keyboards that don't deliver the event to the
-   * tooltip (e.g. focus parked back on the trigger seat).
-   */
-  onEscapeKey(event: Event): void {
-    this.close.emit();
-    event.stopPropagation();
+    btns[next].focus({ preventScroll: true });
   }
 }

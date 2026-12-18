@@ -214,6 +214,29 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     expect(results.violations).toEqual([]);
   });
 
+  it('renders an open tooltip dialog (wcag.tooltipDialog) with no axe violations', async () => {
+    const seats = [
+      makeSeat({ id: 's-1a', number: '1A', letter: 'A' }),
+      makeAisle('aisle-1'),
+      makeSeat({ id: 's-1b', number: '1B', letter: 'B' }),
+    ];
+    await setup([makeDeck(1, seats)], makeConfig({ wcag: { tooltipDialog: true } }));
+
+    component.onSeatClick({
+      seat: makeSeat({ id: 's-1a', number: '1A', letter: 'A' }),
+      element: document.createElement('div'),
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('.jets-tooltip[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-modal')).toBe('false');
+    expect(dialog.getAttribute('aria-label')).toContain('1A');
+    const results = await runAxe(fixture.nativeElement);
+    expect(results.violations).toEqual([]);
+  });
+
   it('renders the alternative list view with no axe violations', async () => {
     const seats = [
       makeSeat({ id: 's-1a', number: '1A', letter: 'A' }),
@@ -233,8 +256,7 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     expect(results.violations).toEqual([]);
   });
 
-  it('renders a 3-deck selector (role=tablist) with no axe violations', async () => {
-    // 3 decks unlocks the tablist branch (N>=3) of the deck selector.
+  it('renders a 3-deck selector (one toggle, like the React lib) with no axe violations', async () => {
     const seatsFor = (deckN: number): ISeatData[] => [
       makeSeat({ id: `s-${deckN}-1a`, number: `${deckN}A`, letter: 'A' }),
       makeAisle(`aisle-${deckN}`),
@@ -247,10 +269,80 @@ describe('JetsSeatMapComponent · axe a11y', () => {
     ];
     await setup(decks);
 
-    // Sanity: the tablist branch is in the DOM.
-    expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeTruthy();
+    // One toggle, no tabs.
+    expect(fixture.nativeElement.querySelectorAll('.jets-deck-selector')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('[role="tablist"]')).toBeNull();
 
     const results = await runAxe(fixture.nativeElement);
     expect(results.violations).toEqual([]);
+  });
+
+  describe('2-deck selector', () => {
+    const twoDecks = (): IDeckData[] =>
+      [1, 2].map(n => ({
+        ...makeDeck(n, [
+          makeSeat({ id: `s-${n}-a`, number: `${n}A`, letter: 'A' }),
+          makeAisle(`aisle-${n}`),
+          makeSeat({ id: `s-${n}-b`, number: `${n}B`, letter: 'B' }),
+        ]),
+      }));
+
+    it('is a plain element with no role and no tab stop with the settings off, like the React lib', async () => {
+      await setup(twoDecks());
+
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.tagName).toBe('DIV');
+      expect(el.hasAttribute('role')).toBe(false);
+      expect(el.hasAttribute('tabindex')).toBe(false);
+      const results = await runAxe(fixture.nativeElement);
+      expect(results.violations).toEqual([]);
+    });
+
+    for (const wcag of [{ landmarksAndSkipLink: true }, { enabled: true }]) {
+      it(`is a labelled switch with a tab stop with ${JSON.stringify(wcag)}, no axe violations`, async () => {
+        await setup(twoDecks(), makeConfig({ wcag }));
+
+        const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+        expect(el.getAttribute('role')).toBe('switch');
+        expect(el.getAttribute('aria-checked')).toBe('false');
+        expect(el.getAttribute('aria-label')).toBe('Switch deck');
+        expect(el.getAttribute('tabindex')).toBe('0');
+        const results = await runAxe(fixture.nativeElement);
+        expect(results.violations).toEqual([]);
+      });
+    }
+
+    it('stays a plain element when only other settings are on', async () => {
+      await setup(twoDecks(), makeConfig({ wcag: { enabled: true, landmarksAndSkipLink: false } }));
+
+      const el = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(el.hasAttribute('role')).toBe(false);
+      expect(el.hasAttribute('tabindex')).toBe(false);
+    });
+  });
+
+  it('renders with every accessibility setting on (wcag.enabled) with no axe violations', async () => {
+    const seats = [
+      makeSeat({ id: 's-1a', number: '1A', letter: 'A' }),
+      makeAisle('aisle-1'),
+      makeSeat({ id: 's-1b', number: '1B', letter: 'B' }),
+    ];
+    await setup([makeDeck(1, seats)], makeConfig({ wcag: { enabled: true } }));
+
+    expect(fixture.nativeElement.querySelector('[role="grid"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('section[role="region"]')).toBeTruthy();
+    const results = await runAxe(fixture.nativeElement);
+    expect(results.violations).toEqual([]);
+  });
+
+  it('renders no grid roles, region or tab panel with the accessibility settings off', async () => {
+    const seats = [makeSeat({ id: 's-1a', number: '1A', letter: 'A' }), makeAisle('aisle-1')];
+    await setup([makeDeck(1, seats)]);
+
+    const root = fixture.nativeElement as HTMLElement;
+    for (const selector of ['[role]', 'section', 'button.jets-seat', '[tabindex]', '[aria-rowindex]']) {
+      expect(root.querySelector(`.jets-seat-map ${selector}, .jets-seat-map${selector}`)).toBeNull();
+    }
+    expect(root.querySelector('.jets-seat-map__region')).toBeNull();
   });
 });

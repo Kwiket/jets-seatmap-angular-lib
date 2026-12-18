@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { JetsDeckComponent } from './jets-deck.component';
+import { JetsRowComponent } from '../jets-row/jets-row.component';
 import { IDeckData, ISeatData } from '../../types';
 import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../../constants';
 
@@ -63,6 +65,61 @@ describe('JetsDeckComponent', () => {
     expect(text).toContain('Upper');
   });
 
+  describe('height', () => {
+    const el = (selector: string) => (fixture.nativeElement as HTMLElement).querySelector(selector) as HTMLElement;
+
+    /** Two rows 400 units apart at scale 0.5: body = 60 (top padding) + 200 + 50 (last row). */
+    function render(deckHeightSpacing?: number, inputs: Partial<JetsDeckComponent> = {}): CSSStyleDeclaration {
+      const deck = makeDeck();
+      deck.scale = 0.5;
+      deck.rows.forEach((row, i) => (row.topOffset = i * 400));
+      Object.assign(component, { deck, colorTheme: { deckHeightSpacing } }, inputs);
+      fixture.detectChanges();
+      return el('.jets-deck').style;
+    }
+
+    it('should be the body plus one spacing, with one spacing of padding above and below', () => {
+      const style = render(100);
+      const body = component.deckBodyMinHeight;
+      expect(body).toBeGreaterThan(200);
+      expect([style.paddingTop, style.paddingBottom, style.height]).toEqual(['50px', '50px', `${body + 50}px`]);
+    });
+
+    it('should leave no space for a spacing of 0', () => {
+      const style = render(0);
+      expect([style.paddingTop, style.paddingBottom]).toEqual(['0px', '0px']);
+      expect(style.height).toBe(`${component.deckBodyMinHeight}px`);
+    });
+
+    it('should keep the default padding and the content height without a spacing', () => {
+      const style = render();
+      expect([style.paddingTop, style.paddingBottom, style.height]).toEqual(['', '', '']);
+    });
+
+    it('should follow the content when its height is not known', () => {
+      expect(render(100, { horizontalCabinTitles: true }).height).toBe('');
+    });
+
+    it('should count a title of 80 units', () => {
+      const style = render(0, { showNumber: true });
+      expect(el('.jets-deck__title').style.height).toBe('40px');
+      expect(style.height).toBe(`${40 + component.deckBodyMinHeight}px`);
+    });
+
+    it('should cover a last-row seat that stands lower than its row', () => {
+      render(0);
+      const body = component.deckBodyMinHeight;
+      component.deck.rows[1].seats[0].topOffset = 100;
+      expect(component.deckBodyMinHeight).toBe(body + 50);
+    });
+
+    it('should count the top padding once on any host page', () => {
+      render(0);
+      expect(getComputedStyle(el('.jets-deck__body')).boxSizing).toBe('border-box');
+      expect(getComputedStyle(el('.jets-deck')).boxSizing).not.toBe('border-box');
+    });
+  });
+
   it('should re-emit seat events upward', () => {
     fixture.detectChanges();
     const clickSpy = vi.fn();
@@ -82,6 +139,14 @@ describe('JetsDeckComponent', () => {
     expect(leaveSpy).toHaveBeenCalledWith(payload);
   });
 
+  it('should forward gridSemantics to each row', () => {
+    fixture.componentRef.setInput('gridSemantics', true);
+    fixture.detectChanges();
+    const rows = fixture.debugElement.queryAll(By.directive(JetsRowComponent));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(r => (r.componentInstance as JetsRowComponent).gridSemantics === true)).toBe(true);
+  });
+
   it('should forward seatOverride to the row component', () => {
     // Identity-only check; we do not detectChanges here because NgComponentOutlet
     // would try to instantiate the bare class.
@@ -91,6 +156,20 @@ describe('JetsDeckComponent', () => {
   });
 
   describe('ARIA grid host (commit 6)', () => {
+    // These attributes exist only with config.wcag.gridSemantics on.
+    beforeEach(() => {
+      component.gridSemantics = true;
+    });
+
+    it('should set no grid role or aria attributes with grid semantics off', () => {
+      component.gridSemantics = false;
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      for (const attr of ['role', 'aria-label', 'aria-rowcount', 'aria-colcount']) {
+        expect(host.hasAttribute(attr)).toBe(false);
+      }
+    });
+
     it('should set role="grid" on the host element', () => {
       fixture.detectChanges();
       expect((fixture.nativeElement as HTMLElement).getAttribute('role')).toBe('grid');
@@ -101,7 +180,10 @@ describe('JetsDeckComponent', () => {
         rows: [
           { id: 'r1', seats: [makeSeat({ id: 's1' }), makeSeat({ id: 's2' }), makeSeat({ id: 's3' })] },
           { id: 'r2', seats: [makeSeat({ id: 's4' }), makeSeat({ id: 's5' })] },
-          { id: 'r3', seats: [makeSeat({ id: 's6' }), makeSeat({ id: 's7' }), makeSeat({ id: 's8' }), makeSeat({ id: 's9' })] },
+          {
+            id: 'r3',
+            seats: [makeSeat({ id: 's6' }), makeSeat({ id: 's7' }), makeSeat({ id: 's8' }), makeSeat({ id: 's9' })],
+          },
         ],
         number: 1,
         scale: 1,

@@ -12,10 +12,12 @@ import {
   SimpleChanges,
   Type,
   ViewChild,
+  inject,
 } from '@angular/core';
 import { CommonModule, NgComponentOutlet } from '@angular/common';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
 import {
+  IApiSeatmapResponse,
   IConfig,
   IDeckData,
   IExistingSeatsLabelsInfo,
@@ -41,6 +43,7 @@ import {
   DEFAULT_LANG,
   DEFAULT_SEAT_MAP_WIDTH,
   DEFAULT_UNITS,
+  ENTITY_STATUS_MAP,
   LEGACY_COLOR_THEME,
   LOCALES_MAP,
   SCALE_TYPES,
@@ -48,8 +51,14 @@ import {
 } from '../../constants';
 import { getWcagFlags, TResolvedWcagFlags } from '../../utils/wcag-flags';
 import { getNativeRowHeight } from '../../utils/cabin-utils';
+import { DECK_TITLE_HEIGHT, getDeckSpacingPx, getDeckTopPadding } from '../../utils/deck-layout';
+import { calculateMapSize } from '../../utils/map-size';
 import { getEnvironmentInfo } from '../../services/environment.service';
-import { JetsSeatMapService } from '../../services/jets-seat-map.service';
+import {
+  JetsSeatMapService,
+  clearPassengerSeatsOnUnavailable,
+  getEventPrice,
+} from '../../services/jets-seat-map.service';
 import { SeatGridNavigationService, ICellPos } from '../../services/seat-grid-navigation.service';
 import { JetsSeatMapPreparerService } from '../../services/jets-seat-map-preparer.service';
 import { JetsDeckComponent } from '../jets-deck/jets-deck.component';
@@ -131,6 +140,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   @Output() hasAvailabilityChanged = new EventEmitter<boolean>();
 
   @ViewChild('mapContainer') mapContainer!: ElementRef<HTMLElement>;
+  private readonly hostEl: ElementRef<HTMLElement> = inject(ElementRef);
   /** Inner wrapper that carries the horizontal `rotate(90deg)`; the cabin
    *  content lives here while the tooltip stays in the un-rotated container. */
   @ViewChild('rotor') rotor?: ElementRef<HTMLElement>;
@@ -164,7 +174,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   private _flightId: string | null = null;
   private _prevLang: string | null = null;
   private _prevUnits: string | null = null;
-  private _prevSeatJumpToLabel: string | null = null;
 
   // ─── Alternative-view (list vs grid) state ──────────────────────────────
   /**
@@ -186,7 +195,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   readonly instanceId: string = nextSeatMapInstanceId();
   readonly mapHeadingId: string = `${this.instanceId}-heading`;
   readonly afterId: string = `after-${this.instanceId}`;
-  readonly deckPanelIdBase: string = `${this.instanceId}-deck-panel`;
 
   constructor(
     private seatmapService: JetsSeatMapService,
@@ -203,24 +211,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    * by `onGridKeydown` after a successful nav move.
    */
   focusedCell: ICellPos = { deckIdx: 0, rowIdx: 0, colIdx: 0 };
-
-  // ─── Hover tooltip "hoverable" delay (commit 8 / SC 1.4.13) ─────────────
-  /**
-   * Pending close timer id. Scheduled by `onSeatMouseLeave` /
-   * `onTooltipMouseLeave` and cancelled by `_showTooltip` or
-   * `onTooltipMouseEnter` so the user can move the cursor from the seat
-   * into the tooltip without it being yanked away.
-   *
-   * 300 ms covers a normal-pace cursor travel across the 12 px gap between
-   * seat and tooltip (`calculateTooltipData` in jets-seat-map.service.ts).
-   * A tighter window (e.g. 80 ms) was observed to drop the tooltip when a
-   * user crossed the gap slowly. WCAG SC 1.4.13 allows arbitrary "user can
-   * reach the content" delays as long as the close is dismissable, which
-   * it is via Escape / click-outside.
-   */
-  private _hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Delay (ms) before a hover-tooltip is auto-closed once the cursor leaves. */
-  private static readonly HOVER_CLOSE_DELAY_MS = 300;
 
   // ─── Tooltip dialog focus return (commit 11 / WCAG 2.4.3) ───────────────
   /**
@@ -262,7 +252,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // avoids rebuilding every seat on every tick).
     const rawTheme = this.config?.colorTheme;
     if (!this._mergedThemeComputed || this._mergedThemeKey !== rawTheme) {
-      this._mergedThemeValue = JetsSeatMapPreparerService.mergeColorThemeWithConstraints(rawTheme);
+      const merged = JetsSeatMapPreparerService.mergeColorThemeWithConstraints(rawTheme);
+      // The one structural default set here: like in React, "not set" is 200 and `0` is 0.
+      this._mergedThemeValue = {
+        ...merged,
+        deckHeightSpacing: merged.deckHeightSpacing ?? DEFAULT_COLOR_THEME.deckHeightSpacing,
+      };
       this._mergedThemeKey = rawTheme;
       this._mergedThemeComputed = true;
     }
@@ -270,7 +265,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return {
       ...this.config,
       width: this.config?.width ?? DEFAULT_SEAT_MAP_WIDTH,
-      lang: this.config?.lang ?? (DEFAULT_LANG as any),
+      // Upper-cased like React. A language without built-in texts is kept: the API may know it.
+      lang: (this.config?.lang?.toUpperCase() || DEFAULT_LANG) as any,
       units: this.config?.units ?? (DEFAULT_UNITS as any),
       builtInTooltip: this.config?.builtInTooltip ?? true,
       builtInDeckSelector: this.config?.builtInDeckSelector ?? true,
@@ -307,16 +303,49 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return this.resolvedConfig.horizontal ? 'top left' : '';
   }
 
+  /** Language of the built-in texts. */
   get lang(): string {
-    return this.resolvedConfig.lang || DEFAULT_LANG;
+    const lang = this.resolvedConfig.lang;
+    return LOCALES_MAP[lang] ? lang : DEFAULT_LANG;
   }
 
   get showDeckNumbers(): boolean {
     return this.content.length > 1;
   }
 
+  /** Like the React lib: only in single-deck mode with 2+ decks, never in the list view. */
   get showDeckSelector(): boolean {
-    return this.resolvedConfig.builtInDeckSelector !== false && this.content.length > 1;
+    return this.resolvedConfig.builtInDeckSelector !== false && this._isSingleDeckMode && this.effectiveView !== 'list';
+  }
+
+  /** One deck at a time: `singleDeckMode` with 2+ decks (React `shouldShowOnlyOneDeck`). */
+  private get _isSingleDeckMode(): boolean {
+    return !!this.resolvedConfig.singleDeckMode && this.content.length > 1;
+  }
+
+  /**
+   * Like the React lib `switchDeck(index)`: applies a deck index only in
+   * single-deck mode and only when it is in range; anything else is ignored.
+   */
+  private _applyDeckIndex(index: number): boolean {
+    if (!this._isSingleDeckMode || !Number.isInteger(index) || index < 0 || index >= this.content.length) {
+      return false;
+    }
+    this.activeDeckIndex = index;
+    return true;
+  }
+
+  /**
+   * Like the React lib: horizontal + rightToLeft scrolls the element around
+   * the map to its right end (where the nose is). Also tries the host's
+   * parent, the box an integrator wraps around the component.
+   */
+  private _scrollRTL(): void {
+    if (!(this.resolvedConfig.horizontal && this.resolvedConfig.rightToLeft)) return;
+    const targets = [this.mapContainer?.nativeElement?.parentElement, this.hostEl.nativeElement.parentElement];
+    for (const el of targets) {
+      if (el) el.scrollLeft = el.scrollWidth;
+    }
   }
 
   get showFuselage(): boolean {
@@ -337,6 +366,15 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   get hasAvailability(): boolean {
     return !!this.availability?.length;
+  }
+
+  /**
+   * React parity (TooltipGlobal.js `shouldHideButtons`): in hover mode on a
+   * non-touch device the tooltip shows no Cancel / Select buttons and is not
+   * a dialog; a click on the seat selects it instead.
+   */
+  get hideTooltipButtons(): boolean {
+    return !!this.resolvedConfig.tooltipOnHover && !getEnvironmentInfo().isTouchDevice;
   }
 
   /**
@@ -441,44 +479,18 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   // ─── A11y landmark / skip-link helpers ──────────────────────────────────
   /**
-   * Visually-hidden <h2> text that names the region landmark. Combines a
-   * localised "seat map" label with the active deck's title when present so
-   * AT users hear something concrete instead of a generic "Seat map".
-   * TODO(commit 17 docs): add a dedicated 'seatMap' locale key — until then
-   * we synthesise the label from 'gridLabel' (added in commit 3) or fall
-   * back to English.
+   * Visually-hidden <h2> text that names the region landmark: the localised
+   * 'gridLabel' ("Seat map"), like the React lib.
    */
   get mapHeadingText(): string {
     const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
-    const base = locale['gridLabel'] || 'Seat map';
-    const cabin = this.content[this.activeDeckIndex]?.title || this.content[0]?.title || '';
-    return cabin ? `${base} — ${cabin}` : base;
+    return locale['gridLabel'] || 'Seat map';
   }
 
-  /**
-   * Label for the visually-hidden-until-focus skip link. Honours the
-   * 'skipSeatmap' locale key when present; English fallback otherwise.
-   * TODO(commit 17 docs): add 'skipSeatmap' to all locales.
-   */
+  /** Label for the visually-hidden-until-focus skip link: the 'skipSeatMap' locale key, like the React lib. */
   get skipLinkLabel(): string {
     const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
-    return locale['skipSeatmap'] || 'Skip seat map';
-  }
-
-  /** id placed on the deck panel for aria-controls wiring from the tablist. */
-  get deckPanelId(): string {
-    return `${this.deckPanelIdBase}-${this.activeDeckIndex}`;
-  }
-
-  /**
-   * Used by the deck panel's aria-labelledby — only meaningful in tablist
-   * (N>=3) mode where the deck-selector renders real <button role="tab">
-   * elements with these ids. For N<3 it points at a non-existent id which
-   * AT treats as no labelledby; the section heading still names the region.
-   * Kept on the panel unconditionally to keep the template simple.
-   */
-  get activeDeckTabId(): string {
-    return `${this.deckPanelIdBase}-${this.activeDeckIndex}-tab`;
+    return locale['skipSeatMap'] || 'Skip seat map';
   }
 
   // ─── Component overrides (React-parity API) ──────────────────────────────
@@ -657,12 +669,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const rows = deck.rows;
     if (!rows.length) return null;
 
-    // wi.topOffset is in React's adjusted coordinate space which includes
-    // DEFAULT_DECK_TITLE_HEIGHT(80) + DEFAULT_INDEX_ROW_HEIGHT(120) = 200
-    // native units. Angular handles these offsets separately, so subtract
-    // React's offset to avoid double-counting.
-    const REACT_FIRST_ELEMENT_OFFSET = 80 + 120;
-    const adjustedTopOffset = wi.topOffset - REACT_FIRST_ELEMENT_OFFSET;
+    // wi.topOffset counts from the first row. React moves the rows down by
+    // deckHeightSpacing, but not the wings.
+    const adjustedTopOffset = wi.topOffset - Math.max(0, this.resolvedConfig.colorTheme?.deckHeightSpacing ?? 0);
 
     const firstRowOffset = rows[0].topOffset ?? 0;
     const wingStart = firstRowOffset + adjustedTopOffset;
@@ -692,45 +701,17 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     };
   }
 
-  /**
-   * Wing topAdjust from the deck-wrapper top.
-   * Computes wing pixel position by walking rows and accumulating flow positions
-   * (same Math.round rounding as jets-row margin-top), then interpolating the
-   * wing's native start offset within the row flow grid. This avoids drift
-   * between the flow-layout rows and the absolutely-positioned wing.
-   */
+  /** Distance (px) from the top of the deck to its first row: spacing + title + top padding. */
   getDeckWingTopAdjust(deck: IDeckData): number {
+    if (!deck.rows.length) return 0;
+
     const scale = deck.scale ?? 1;
-    const rows = deck.rows;
-    if (!rows.length) return 0;
-
-    // Title height (matches .jets-deck__title min-height)
-    const titleHeight = this.showDeckNumbers ? 60 : 0;
-
-    // Deck top padding (same as JetsDeckComponent.deckTopPadding)
-    let minOffset = 0;
-    const extras = deck.extras;
-    if (extras?.bulks) {
-      for (const b of extras.bulks) {
-        if (b.topOffset != null && b.topOffset < minOffset) minOffset = b.topOffset;
-      }
-    }
-    if (extras?.exits) {
-      for (const e of extras.exits) {
-        if (e.topOffset != null && e.topOffset < minOffset) minOffset = e.topOffset;
-      }
-    }
-    const absMin = minOffset < 0 ? -minOffset : 0;
-    const deckTopPadding = (absMin + 120) * scale;
-
-    // Wing component computes: scaledTop = Math.round(topOffset * scale) + topAdjust
-    // topOffset is already adjusted (200-unit correction) by getDeckWingsInfo().
-    // topAdjust accounts for structural offsets: title + deck CSS padding + deckTopPadding.
-    return titleHeight + 4 + deckTopPadding;
+    const spacing = getDeckSpacingPx(this.resolvedConfig.colorTheme?.deckHeightSpacing, scale) ?? 0;
+    const title = this.showDeckNumbers ? DECK_TITLE_HEIGHT * scale : 0;
+    return spacing + title + getDeckTopPadding(deck);
   }
 
   ngOnInit(): void {
-    this.activeDeckIndex = this.currentDeckIndex;
     this._initViewportWatcher();
     this._loadSeatMap();
   }
@@ -739,9 +720,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     if (changes['currentDeckIndex'] && !changes['currentDeckIndex'].firstChange) {
       // Ignore out-of-range deck indices so an invalid integrator value doesn't
       // collapse `visibleDecks` to an empty list and render an empty fuselage.
-      const idx = this.currentDeckIndex;
-      if (Number.isInteger(idx) && idx >= 0 && idx < this.content.length) {
-        this.activeDeckIndex = idx;
+      if (this._applyDeckIndex(this.currentDeckIndex)) {
         this.cdr.markForCheck();
         this._emitLayoutUpdated();
       }
@@ -752,14 +731,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       return;
     }
 
-    if (changes['availability'] && !changes['availability'].firstChange && this.isSeatMapInited) {
-      if (!this.availability?.length) {
-        // Availability cleared — full reload restores original API seat states
-        this._isSettingsReload = true;
-        this._loadSeatMap();
-        return;
-      }
-      this.content = this.seatmapService.setAvailabilityHandler(this.content, this.availability);
+    // React parity (SeatMap.js:382-394): `null` / `undefined` leaves the map
+    // as it is; `[]` is applied and makes every seat unavailable.
+    if (changes['availability'] && !changes['availability'].firstChange && this.isSeatMapInited && this.availability) {
+      this.content = this.seatmapService.setAvailabilityHandler(this.content, this.availability, this.resolvedConfig);
+      // React parity (SeatMap.js:390): passengers are applied again. The
+      // current list is used, so hosts that do not pass `passengers` back
+      // after a select keep their seats.
+      this._setPassengers(this.passengersList);
       this.activeTooltip = null;
       this.activeTooltipChanged.emit(null);
       this.legendReady.emit(this.legendItems);
@@ -783,7 +762,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // `_loadSeatMap` itself is guarded by a load-id so the second call cleanly
     // supersedes the first.
     if (changes['config'] && !changes['config'].firstChange) {
-      const newLang = this.config?.lang;
+      const newLang = this.config?.lang?.toUpperCase();
       const newUnits = this.config?.units;
       const prevConfig = changes['config'].previousValue as IConfig | undefined;
       const customCabinTitlesChanged =
@@ -797,6 +776,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         this._loadSeatMap();
         return;
       }
+      this._redrawOnWidthChange();
+
       // Re-emit legend when colorTheme changes (colors affect legend swatches)
       if (this.isSeatMapInited) this.legendReady.emit(this.legendItems);
 
@@ -811,26 +792,50 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       }
     }
 
-    // seatJumpTo: scroll to and open tooltip for a specific seat. Tracked by value
-    // so reassigning the same label does not re-trigger the jump.
-    if (changes['seatJumpTo'] && this.isSeatMapInited) {
-      const label = this.seatJumpTo?.seatLabel ?? null;
-      if (label && label !== this._prevSeatJumpToLabel) {
-        this._prevSeatJumpToLabel = label;
-        this._jumpToSeat(label);
-      } else if (!label) {
-        this._prevSeatJumpToLabel = null;
-      }
+    // seatJumpTo: scroll to and open tooltip for a specific seat. Like React
+    // (SeatMap.js:419-436), every new object jumps, also to the same seat again.
+    if (changes['seatJumpTo'] && this.isSeatMapInited && this.seatJumpTo) {
+      this._jumpToSeat(this.seatJumpTo.seatLabel);
     }
   }
 
+  /**
+   * React parity (SeatMap.js, effect on `configuration.width`): a new width
+   * prepares the map again from the saved API answer, without a request, and
+   * sends `seatMapInited` + `layoutUpdated` again. During a load nothing is
+   * done here: `_loadSeatMap` uses the latest width.
+   */
+  private _redrawOnWidthChange(): void {
+    if (!this.isSeatMapInited || this.isLoading || this.error || !this._apiResponse) return;
+    if (this.resolvedConfig.width === this._preparedWidth) return;
+
+    this.content = this._prepareContent(this._apiResponse);
+    this._setPassengers(this.passengersList);
+    if (this.activeTooltip) {
+      this.activeTooltip = null;
+      this.activeTooltipChanged.emit(null);
+    }
+    if (this.wcagFlags.keyboardNavigation) setTimeout(() => this._applyRovingTabindex(), 0);
+    this.cdr.markForCheck();
+    this._emitSeatMapInited();
+  }
+
+  private _prepareContent(apiResponse: IApiSeatmapResponse): IDeckData[] {
+    const config = this.resolvedConfig;
+    this._preparedWidth = config.width;
+    return this.seatmapService.prepareSeatMapData(apiResponse, this.flight, this.availability, undefined, config)
+      .content;
+  }
+
   private _jumpToSeat(seatLabel: string): void {
-    const label = seatLabel.trim().toUpperCase();
+    const label = String(seatLabel ?? '')
+      .trim()
+      .toUpperCase();
     // Find seat across all decks
     for (let di = 0; di < this.content.length; di++) {
       for (const row of this.content[di].rows) {
         for (const seat of row.seats) {
-          if (seat.number?.toUpperCase() === label) {
+          if (label && seat.number?.toUpperCase() === label) {
             // Switch deck if needed
             if (di !== this.activeDeckIndex) {
               this.activeDeckIndex = di;
@@ -850,7 +855,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
                   behavior: prefersReducedMotion ? 'auto' : 'smooth',
                   block: 'center',
                 });
-                this.onSeatClick({ seat, element: el });
+                // Like React (JetsSeat.js:198-206): open the tooltip in every
+                // mode; a jump never selects a seat.
+                this._showTooltip({ seat, element: el });
                 this._announceMovedToSeat(seat);
               } else {
                 this._announceSeatNotFound(seatLabel);
@@ -861,16 +868,19 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         }
       }
     }
-    // No seat matched the label in any deck.
+    // No seat matched the label in any deck. Like React (SeatMap.js:425-429),
+    // close the open tooltip.
+    if (this.activeTooltip) {
+      this.activeTooltip = null;
+      this.activeTooltipChanged.emit(null);
+      this.cdr.markForCheck();
+    }
     this._announceSeatNotFound(seatLabel);
   }
 
   ngOnDestroy(): void {
     this._flightId = null;
     this._teardownViewportWatcher();
-    // SC 1.4.13: cancel any pending hover-close so the timer can't fire
-    // against a destroyed view and emit a stray `activeTooltipChanged(null)`.
-    this._cancelHoverClose();
   }
 
   // ─── Alternative-view (list vs grid) — commit 13 ────────────────────────
@@ -900,10 +910,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     return this.wcagFlags.alternativeView === 'auto';
   }
 
-  /** Localised label for the toggle button (English fallback). */
+  /** Localised label for the toggle button (English fallback), like the React lib. */
   get viewToggleLabel(): string {
-    // TODO(commit 17 docs): add 'viewAsList' / 'viewAsMap' locale keys.
-    return this.effectiveView === 'list' ? 'View as map' : 'View as list';
+    const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'] || {};
+    return this.effectiveView === 'list'
+      ? locale['viewAsMap'] || 'View as map'
+      : locale['viewAsList'] || 'View as list';
   }
 
   /** Flip user override; viewport changes will no longer override. */
@@ -937,14 +949,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    * Handle keydown bubbling up from any cell in the active grid. Delegates
    * the key → next-cell decision to `SeatGridNavigationService`, then
    * imperatively focuses the next cell + flips the roving tabindex. Escape
-   * closes the tooltip without moving focus.
+   * closes the tooltip; focus returns to the grid cell.
    */
   onGridKeydown(event: KeyboardEvent): void {
     const flags = this.wcagFlags;
-    // Escape-to-dismiss belongs to the dialog contract — independently
-    // togglable so consumers running with `keyboardNavigation` off but the
-    // dialog tooltip on still get the dismiss key.
-    if (flags.tooltipDialog && event.key === 'Escape' && this.activeTooltip) {
+    // Escape closes the tooltip under `keyboardNavigation` (React parity,
+    // SeatMap.js `onGridKeydown`); focus then returns to the grid cell.
+    if (flags.keyboardNavigation && event.key === 'Escape' && this.activeTooltip) {
       this.onTooltipClose();
       event.preventDefault();
       return;
@@ -994,8 +1005,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    * click.
    */
   onGridFocusin(event: FocusEvent): void {
-    // Roving-tabindex focus tracking and focus-driven tooltip parity are
-    // both keyboard-navigation behaviour — gated together.
+    // Roving-tabindex focus tracking is keyboard-navigation behaviour. Like
+    // the React lib it only tracks the cell: focus never opens a tooltip.
     if (!this.wcagFlags.keyboardNavigation) return;
     const el = event.target as HTMLElement | null;
     if (!el) return;
@@ -1016,34 +1027,6 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const deckIdx = !isNaN(parsedDeck) ? parsedDeck : this.activeDeckIndex;
     this.focusedCell = { deckIdx, rowIdx, colIdx };
     this._applyRovingTabindex();
-
-    // WCAG 2.1 SC 1.4.13 — focus parity for hover tooltip.
-    // Mouse users get the tooltip on mouseenter when `tooltipOnHover` is on
-    // (see `onSeatMouseEnter`). Keyboard / AT users navigating the grid
-    // with arrow keys (commit 7) must get the same affordance — otherwise
-    // information that is "available on hover" is invisible to them.
-    if (!this.resolvedConfig.tooltipOnHover) return;
-    if (getEnvironmentInfo().isTouchDevice) return;
-
-    const deck = this.content[this.focusedCell.deckIdx];
-    const row = deck?.rows?.[this.focusedCell.rowIdx];
-    const seat = row?.seats?.[this.focusedCell.colIdx];
-    if (!seat || seat.type !== 'seat') return;
-    // Only interactive seats trigger the tooltip — matches the implicit
-    // contract of `_showTooltip` (which would render a tooltip with no
-    // actions for non-interactive states like 'unavailable').
-    const interactive =
-      seat.status === 'available' ||
-      seat.status === 'selected' ||
-      seat.status === 'preferred' ||
-      seat.status === 'extra';
-    if (!interactive) return;
-
-    // Avoid flicker / redundant emits when focus moves within the same seat
-    // (e.g. focus bounces back from the tooltip).
-    if (this.activeTooltip && this.activeTooltip.seat === seat) return;
-
-    this._showTooltip({ seat, element: el });
   }
 
   /**
@@ -1077,7 +1060,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const el = container.querySelector<HTMLElement>(
       `[role="gridcell"][aria-rowindex="${row}"][aria-colindex="${col}"]`
     );
-    el?.focus?.();
+    // Focus without the browser's scroll jump, then scroll only as much as
+    // needed to show the cell (React parity, SeatMap.js `focusCell`).
+    el?.focus?.({ preventScroll: true });
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   /**
@@ -1099,6 +1085,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   // value at start and re-checks it after the async fetch. If a newer load
   // has been kicked off in the meantime, the older result is discarded.
   private _loadId = 0;
+  /** API answer of the map on screen: source for the sizes in events and for a redraw. */
+  private _apiResponse: IApiSeatmapResponse | null = null;
+  /** `config.width` the current `content` was prepared for. */
+  private _preparedWidth: number | null = null;
+  /** The part of the `seatMapInited` payload that stays the same until the next load. */
+  private _initedData: Pick<IInitialLayoutData, 'availabilityData' | 'allCabins' | 'plane'> = {};
+  private _initedTimer: ReturnType<typeof setTimeout> | undefined;
 
   private async _loadSeatMap(): Promise<void> {
     if (!this.flight?.id) return;
@@ -1109,6 +1102,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this.isLoading = true;
     this.activeTooltip = null;
     this.error = null;
+    const isSettingsReload = this._isSettingsReload;
     // Keep old content visible during settings-only reload to avoid flickering
     if (!this._isSettingsReload) {
       this.isSeatMapInited = false;
@@ -1121,6 +1115,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       const passengersList = this.seatmapService.addAbbrToPassengers(this.passengers);
       this.passengersList = passengersList;
 
+      this._preparedWidth = this.resolvedConfig.width;
       const result = await this.seatmapService.getSeatMapData(
         this.flight,
         this.availability,
@@ -1142,43 +1137,41 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       // gated on `isSeatMapInited` and got skipped during the in-flight
       // window. Both handlers are idempotent.
       let content = result.content;
-      if (this.availability?.length) {
-        content = this.seatmapService.setAvailabilityHandler(content, this.availability);
+      this._apiResponse = result.apiResponse ?? null;
+      // The width changed during the load.
+      if (this._apiResponse && this.resolvedConfig.width !== this._preparedWidth) {
+        content = this._prepareContent(this._apiResponse);
+      }
+      if (this.availability) {
+        content = this.seatmapService.setAvailabilityHandler(content, this.availability, this.resolvedConfig);
       }
       const lateList = this.seatmapService.addAbbrToPassengers(this.passengers);
       if (lateList?.length) {
         content = this.seatmapService.setPassengersHandler(content, lateList);
-        this.passengersList = lateList;
+        this.passengersList = clearPassengerSeatsOnUnavailable(content, lateList);
       }
       this.content = content;
+      // Like the React lib: a new plane applies `currentDeckIndex` (if valid).
+      // A deck index that does not exist on this plane falls back to deck 1.
+      if (!isSettingsReload) this._applyDeckIndex(this.currentDeckIndex);
+      if (this.activeDeckIndex >= content.length) this.activeDeckIndex = 0;
       this.media = result.media || null;
       this.isSeatMapInited = true;
       this.isLoading = false;
       this._prevLang = this.resolvedConfig.lang;
       this._prevUnits = this.resolvedConfig.units ?? null;
 
-      // Emit initial layout data after the next tick so DOM size is measurable.
-      setTimeout(() => {
-        if (this._flightId !== flightId) return;
-        this._updateHorizontalDims();
-        const layout = this._buildLayoutData();
-        const payload: IInitialLayoutData = {
-          ...layout,
-          media: this.media,
-          // `availabilityData` is the read-only `{availableSeats: […]}` block
-          // surfaced by the Quicket API itself (see
-          // `JetsSeatMapApiService._postSeatmap`). Do not confuse with the
-          // integrator-supplied `availability` Input — that one drives per-
-          // seat status/colour overrides and lives in a different shape.
-          availabilityData: result.availabilityData,
-          allCabins: result.availableCabins,
-          plane: result.plane,
-        };
-        // React parity: omit the `error` key entirely when there is no error.
-        if (this.error) payload.error = this.error;
-        this.seatMapInited.emit(payload);
-        this.layoutUpdated.emit(layout);
-      }, 0);
+      this._initedData = {
+        // `availabilityData` is the read-only `{availableSeats: […]}` block
+        // surfaced by the Quicket API itself (see
+        // `JetsSeatMapApiService._postSeatmap`). Do not confuse with the
+        // integrator-supplied `availability` Input — that one drives per-
+        // seat status/colour overrides and lives in a different shape.
+        availabilityData: result.availabilityData,
+        allCabins: result.availableCabins,
+        plane: result.plane,
+      };
+      this._emitSeatMapInited();
 
       // Seed the roving-tabindex anchor on the first interactive seat of the
       // active deck (commit 7). The applier defers a tick so it runs after
@@ -1195,14 +1188,11 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       }
     } catch (err: any) {
       if (this._flightId !== flightId) return;
-      // React parity: `postData: {status} - {message}` — see jets-seatmap React lib.
-      // Prefer the API body message (HttpErrorResponse.error.message) over the
-      // generic transport message ('Http failure response …') so callers see
-      // the actual validation failure surfaced by the backend.
-      const status = err?.status ?? '?';
-      const message = err?.error?.message ?? err?.message ?? '';
-      const msg = `postData: ${status} - ${message}`;
+      // React parity: the error text is the error message, like React `err.message`.
+      // The API service builds `postData: <status> - <message>` / `getData: ...` for HTTP errors.
+      const msg = err?.message ?? String(err);
       this.error = msg;
+      this._apiResponse = null;
       this.isLoading = false;
       this.isSeatMapInited = true;
       this.loadError.emit(msg);
@@ -1223,26 +1213,64 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     }
   }
 
-  private _buildLayoutData(): ILayoutData {
+  /**
+   * Emits `seatMapInited` + `layoutUpdated` after the next tick, so the DOM
+   * shows the new content. Several changes in one tick give one pair.
+   */
+  private _emitSeatMapInited(): void {
+    const flightId = this._flightId;
+    clearTimeout(this._initedTimer);
+    this._initedTimer = setTimeout(() => {
+      if (this._flightId !== flightId || !this.isSeatMapInited) return;
+      this._updateHorizontalDims();
+      const payload: IInitialLayoutData = {
+        ...this._buildLayoutData(true),
+        media: this.media,
+        ...this._initedData,
+      };
+      // React parity: omit the `error` key entirely when there is no error.
+      if (this.error) payload.error = this.error;
+      this.seatMapInited.emit(payload);
+      this.layoutUpdated.emit(this._buildLayoutData());
+      setTimeout(() => this._scrollRTL(), 0);
+    }, 0);
+  }
+
+  /**
+   * React parity (SeatMap.js): the size of the plane in native (unscaled)
+   * units, swapped in the horizontal layout. `wholePlane` counts all decks
+   * (`seatMapInited`); otherwise only the decks on screen (`layoutUpdated`).
+   */
+  private _buildLayoutData(wholePlane = false): ILayoutData {
+    const scaleFactor = this.content[this.activeDeckIndex]?.scale ?? 1;
+    const data = { scaleFactor, decksCount: this.content.length, currentDeckIndex: this.activeDeckIndex };
+
+    const size = calculateMapSize(
+      this._apiResponse?.decks ?? this._apiResponse?.seatDetails?.decks ?? [],
+      this.content.map(deck => deck.nativeDeckWidth ?? 0),
+      this.resolvedConfig
+    );
+    if (!size) return { ...this._measureLayout(scaleFactor), ...data };
+
+    const height = this._isSingleDeckMode && !wholePlane ? size.deckHeights[this.activeDeckIndex] : size.totalHeight;
+    return this.resolvedConfig.horizontal
+      ? { heightInPx: size.innerWidth, widthInPx: height, ...data }
+      : { heightInPx: height, widthInPx: size.innerWidth, ...data };
+  }
+
+  /** Fallback for API data without offsets: the active deck measured on screen. */
+  private _measureLayout(scaleFactor: number): Pick<ILayoutData, 'heightInPx' | 'widthInPx'> {
     const container = this.mapContainer?.nativeElement;
-    // heightInPx must reflect the active deck only, not the stacked total (README contract).
     const activeDeckEl = container?.querySelector(
       `.deck-wrapper[data-deck-index="${this.activeDeckIndex}"]`
     ) as HTMLElement | null;
     const deckRect = activeDeckEl?.getBoundingClientRect();
     const containerRect = container?.getBoundingClientRect();
-    const scaleFactor = this.content[this.activeDeckIndex]?.scale ?? 1;
     const renderedHeight = deckRect?.height ?? containerRect?.height ?? 0;
     const renderedWidth = containerRect?.width ?? this.resolvedConfig.width;
-    // Public contract: heightInPx/widthInPx are NATIVE (unscaled).
-    // Invariant: native × scaleFactor === actual rendered pixels.
-    // Matches React's data-helper.js (`params.scale = config.width / nativeWidth`).
     return {
       heightInPx: scaleFactor > 0 ? renderedHeight / scaleFactor : renderedHeight,
       widthInPx: scaleFactor > 0 ? renderedWidth / scaleFactor : renderedWidth,
-      scaleFactor,
-      decksCount: this.content.length,
-      currentDeckIndex: this.activeDeckIndex,
     };
   }
 
@@ -1253,6 +1281,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       if (this._flightId !== flightId || !this.isSeatMapInited) return;
       this._updateHorizontalDims();
       this.layoutUpdated.emit(this._buildLayoutData());
+      setTimeout(() => this._scrollRTL(), 0);
     }, 0);
   }
 
@@ -1317,14 +1346,18 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private _applyPassengers(): void {
-    this.passengersList = this.seatmapService.addAbbrToPassengers(this.passengers);
-    this.content = this.seatmapService.setPassengersHandler(this.content, this.passengersList);
+    this._setPassengers(this.seatmapService.addAbbrToPassengers(this.passengers));
     this.activeTooltip = null;
     this.cdr.markForCheck();
   }
 
+  private _setPassengers(list: IPassenger[]): void {
+    this.content = this.seatmapService.setPassengersHandler(this.content, list);
+    this.passengersList = clearPassengerSeatsOnUnavailable(this.content, list);
+  }
+
   onSeatMouseEnter(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
-    this.seatMouseEnter.emit(payload);
+    if (this._isInteractiveSeat(payload.seat)) this.seatMouseEnter.emit(payload);
 
     // tooltipOnHover: show tooltip on hover (non-touch devices only).
     // Mirrors React's JetsSeat.js, where mouseEnter goes straight through
@@ -1342,60 +1375,38 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // here the listener is always wired, so we gate the emit at this layer.
     if (!this.resolvedConfig.tooltipOnHover) return;
 
+    // React parity (JetsSeat.js `onMouseLeave`, SeatMap.js `onTooltipClose`):
+    // moving from the seat into the tooltip keeps it open and emits nothing;
+    // any other leave emits `seatMouseLeave` and, on non-touch devices,
+    // closes the tooltip at once.
+    const { seat, element, event } = payload;
+    if (this._isInsideTooltip((event as MouseEvent | undefined)?.relatedTarget)) return;
+
     // Emit the same enriched shape integrators see in tooltipRequested /
     // seatMouseClick — React-parity (JetsSeat.js routes both hover & click
     // through prepareSeatDataForEmit). Without this pass, mouseLeave would
     // hand back the raw internal seat (single-letter classType, numeric
     // price, missing passengerTypes/additionalProps).
-    const { seat, element, event } = payload;
     this.seatMouseLeave.emit({ seat: this._prepareSeatForEmit(seat), element, event });
 
-    if (!getEnvironmentInfo().isTouchDevice) {
-      // WCAG 2.1 SC 1.4.13 ("hoverable"): defer the close so a user moving
-      // the cursor from the seat into the tooltip body has time to reach
-      // it. `onTooltipMouseEnter` cancels the pending close; if the cursor
-      // misses the tooltip the timer fires and the tooltip vanishes.
-      this._scheduleHoverClose();
-    }
+    if (getEnvironmentInfo().isTouchDevice) return;
+    // An unavailable seat opened no tooltip: nothing to close.
+    if (!this.activeTooltip && !this._isInteractiveSeat(seat)) return;
+    this.onTooltipClose();
   }
 
   /**
-   * Cursor (or focus, indirectly via :focus-within) entered the tooltip body.
-   * Cancel the pending hover-close timer set by `onSeatMouseLeave` so the
-   * tooltip stays put while the user is interacting with it (clicking on
-   * Select / Cancel / Close buttons).
-   */
-  onTooltipMouseEnter(): void {
-    this._cancelHoverClose();
-  }
-
-  /**
-   * Cursor left the tooltip body. Re-arm the same delayed close used by
-   * `onSeatMouseLeave` so moving the cursor off the tooltip (without going
-   * back to the seat) still dismisses it — matching the original "leaves on
-   * mouseleave" behaviour but with the grace window required by SC 1.4.13.
+   * Cursor left the tooltip body in hover mode: close at once, no event
+   * (React parity, TooltipGlobal.view.js `onMouseLeave`).
    */
   onTooltipMouseLeave(): void {
     if (!this.resolvedConfig.tooltipOnHover) return;
     if (getEnvironmentInfo().isTouchDevice) return;
-    this._scheduleHoverClose();
+    this.onTooltipClose();
   }
 
-  private _scheduleHoverClose(): void {
-    this._cancelHoverClose();
-    this._hoverCloseTimer = setTimeout(() => {
-      this._hoverCloseTimer = null;
-      this.activeTooltip = null;
-      this.activeTooltipChanged.emit(null);
-      this.cdr.markForCheck();
-    }, JetsSeatMapComponent.HOVER_CLOSE_DELAY_MS);
-  }
-
-  private _cancelHoverClose(): void {
-    if (this._hoverCloseTimer != null) {
-      clearTimeout(this._hoverCloseTimer);
-      this._hoverCloseTimer = null;
-    }
+  private _isInsideTooltip(target: EventTarget | null | undefined): boolean {
+    return !!(target as Element | null)?.closest?.('sm-jets-tooltip, .jets-seat-map__tooltip-host');
   }
 
   onSeatClick(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
@@ -1417,6 +1428,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
         this.seatMouseClick.emit({ seat: this._prepareSeatForEmit(seat), element, event });
         return;
       }
+      // A seat that is not interactive only reaches here with grid semantics
+      // off (see JetsSeatComponent.onClick). It can not be selected: React sends
+      // `seatSelected` here although nobody gets the seat, we send nothing.
+      if (!this._isInteractiveSeat(seat)) return;
       // Built-in passenger management. Mirrors React's SeatMap.js:311-321:
       // an occupied seat unselects (unless the occupant is readOnly), an empty
       // seat selects if there's a compatible next passenger waiting. No
@@ -1435,6 +1450,16 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this._showTooltip(payload);
   }
 
+  private _isInteractiveSeat(seat: ISeatData): boolean {
+    return (
+      seat.type === 'seat' &&
+      (seat.status === 'available' ||
+        seat.status === 'selected' ||
+        seat.status === 'preferred' ||
+        seat.status === 'extra')
+    );
+  }
+
   /**
    * React parity for SeatMap.js:416-424. A seat is "select-disabled" when
    * either there's no next passenger queued, or the next passenger's
@@ -1450,19 +1475,33 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     );
   }
 
+  /**
+   * React parity (SeatMap.js `getSelectDisabledReason`): why the list view cannot select this
+   * seat for the next passenger; `null` = it can. Same texts as in the tooltip.
+   */
+  readonly listSelectDisabledReason = (seat: ISeatData): string | null => {
+    if (!this._isSeatSelectDisabled(seat)) return null;
+    const locale = LOCALES_MAP[this.lang] || LOCALES_MAP['EN'];
+    if (!this.isSelectAvailable) return locale['noPassengerToSelect'];
+    const types = (seat.passengerTypes ?? []).filter(type => ['ADT', 'CHD', 'INF'].includes(type));
+    return types.length ? `${locale['seatRestrictions']}: ${types.map(type => locale[type] || type).join(', ')}` : '';
+  };
+
   private _showTooltip(payload: { seat: ISeatData; element: HTMLElement; event?: Event }): void {
     const { seat, element, event } = payload;
+
+    // React parity (SeatMap.js `showTooltip`): `tooltipRequested` is emitted
+    // first; a seat that is not interactive gets no tooltip.
+    if (!this._isInteractiveSeat(seat)) {
+      this.tooltipRequested.emit({ seat: this._prepareSeatForEmit(seat), element, event });
+      return;
+    }
 
     // Record the element that opened the dialog so `onTooltipClose` (and the
     // Select / Unselect handlers below) can return focus to it when the
     // tooltip is dismissed (WCAG 2.4.3 Focus Order). Mirrors the standard
     // non-modal-dialog focus-return contract.
     this._lastTriggerElement = element;
-
-    // Re-entering a seat (or focus moving back) while a hover-close was
-    // pending must abort the close so we don't immediately tear down the
-    // tooltip we're about to open.
-    this._cancelHoverClose();
 
     const nextPassenger = this.seatmapService.getNextPassenger(this.passengersList);
 
@@ -1489,11 +1528,10 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
    *
    *   - `label`     ← `number`
    *   - `classType` ← `CLASS_CODE_MAP[classCode]` (full word, e.g. 'Business')
-   *   - `priceValue` ← raw numeric price
-   *   - `price`     ← formatted '${currency} ${priceValue}' string
-   *   - `features[].title` and `features[].value` are coerced to strings so
-   *     negative amenities (which carry `title: null` internally) still satisfy
-   *     `ISeatFeature.{ title: string, value: string }` in the public type.
+   *   - `price`, `priceValue`, `currency` ← see `getEventPrice`
+   *   - `passenger` ← the entry of the passenger list, so it has its `seat`
+   *   - plus / minus features and `additionalProps`: `title: null`, the text in
+   *     `value`. Only the event data: the tooltip and the list read the seat itself.
    *
    * Stripped: `id`, `topOffset`, `leftOffset`, `size`, `number`, `cabinTitle`
    * — layout-only or renamed fields not part of the public contract.
@@ -1510,8 +1548,9 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       classCode,
       color,
       originalColor,
-      price,
-      currency,
+      price: _pr,
+      currency: _cu,
+      passenger,
       features,
       measurements,
       ...rest
@@ -1536,17 +1575,15 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const theme = this.resolvedConfig.colorTheme ?? {};
     const resolvedColor = color ?? originalColor ?? theme.seatAvailableColor ?? DEFAULT_COLOR_THEME.seatAvailableColor;
 
-    // React-parity feature shape: `title` stays as the localized category
-    // label, `value` stays as either the raw API summary (string) or the
-    // existence flag (`true`). Negative amenities carry `title: null`
-    // internally — collapse those onto `value` so the public ISeatFeature
-    // still has a non-null title, but leave positive amenities' `value`
-    // untouched (don't coerce `true` → `"true"`).
-    const normalizeFeature = (f: ISeatFeature): ISeatFeature =>
-      f.title == null ? { ...f, title: typeof f.value === 'string' ? f.value : '' } : f;
+    // React parity (data-preparer.js `_prepareSeatFeatures`): a feature without an
+    // own text has `title: null` and its name in `value`.
+    const toEventFeature = (f: ISeatFeature): ISeatFeature =>
+      f.value === true ? { ...f, title: null, value: f.title } : f;
 
-    const numericPrice = typeof price === 'number' ? price : undefined;
-    const priceStr = numericPrice != null ? `${currency ?? ''}${currency ? ' ' : ''}${numericPrice}` : undefined;
+    const eventPrice = getEventPrice(seat, this.resolvedConfig.currencySign);
+    const holder = passenger && (this.passengersList.find(p => p.id === passenger.id) ?? passenger);
+    // React parity (service.js `setPassengersHandler`): the price of the passenger wins.
+    const passengerPrice = seat.status === ENTITY_STATUS_MAP.selected ? holder?.seat?.price : undefined;
 
     // React-parity: when the API/availability don't restrict the seat, fall
     // back to DEFAULT_SEAT_PASSENGER_TYPES (`['ADT', 'CHD', 'INF']`) — see
@@ -1560,16 +1597,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       classType: classTypeFull,
       color: resolvedColor,
       originalColor: originalColor ?? resolvedColor,
-      currency,
-      // `price` becomes the formatted string (the public type is
-      // `number | string`); `priceValue` carries the raw number for arithmetic.
-      price: priceStr,
-      priceValue: numericPrice,
+      ...eventPrice,
+      price: passengerPrice || eventPrice.price,
+      passenger: holder,
       passengerTypes,
       rotation: emittedRotation,
-      features: (features ?? []).map(normalizeFeature),
-      measurements: (measurements ?? []).map(normalizeFeature),
-      additionalProps: ((rest as ISeatData).additionalProps ?? []).map(normalizeFeature),
+      features: (features ?? []).map(toEventFeature),
+      measurements: measurements ?? [],
+      additionalProps: ((rest as ISeatData).additionalProps ?? []).map(f => ({ ...f, title: f.title || null })),
     };
 
     // Strip any remaining undefined-valued keys so the payload only carries
@@ -1587,7 +1622,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     // (commit 10 owns the tooltip restriction-reasoning flow and will expose
     //  a hook here so we can route the reason through LiveAnnouncer).
     const nextPassenger = this.seatmapService.getNextPassenger(this.passengersList);
-    const { data, passengers } = this.seatmapService.selectSeatHandler(this.content, seat, this.passengersList);
+    const { data, passengers } = this.seatmapService.selectSeatHandler(
+      this.content,
+      seat,
+      this.passengersList,
+      this.resolvedConfig.currencySign
+    );
     this.content = data;
     this.passengersList = passengers;
     this.activeTooltip = null;
@@ -1627,30 +1667,27 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * Return keyboard focus to the seat (or list row) that opened the tooltip,
-   * then clear the stored reference. Deferred via `setTimeout(0)` so the
-   * tooltip DOM has time to detach before `.focus()` runs — focusing while
-   * the dialog is still mounted can re-trigger an unwanted hover-open. All
-   * wrapped in try/catch so a removed/disconnected trigger never throws.
-   * WCAG 2.4.3 (Focus Order) — non-modal dialog focus-return contract.
+   * After a tooltip closes, return keyboard focus to the focused grid cell so
+   * grid navigation resumes, then clear the stored trigger. Deferred via
+   * `setTimeout(0)` so the tooltip DOM has time to detach. Wrapped in
+   * try/catch so a focus glitch never throws.
+   * WCAG 2.4.3 (Focus Order). React parity (SeatMap.js
+   * `returnFocusToTriggerSeat`).
    *
    * Skipped when:
-   *   - `wcag.tooltipDialog` is off (no dialog contract to honour); OR
-   *   - `tooltipOnHover` is on — focusing the trigger seat fires
-   *     `onGridFocusin`, which re-opens the tooltip (intended for keyboard
-   *     hover parity), so a click on Cancel/Close would close → focus-restore
-   *     → reopen in a loop. In hover mode the cursor is already on or near
-   *     the seat, so the restoration brings no a11y benefit anyway.
+   *   - no tooltip was opened (e.g. selection from the list view); OR
+   *   - `wcag.keyboardNavigation` is off; OR
+   *   - `tooltipOnHover` is on (hover tooltips are excluded, as in React).
    */
   private _restoreFocusToTrigger(): void {
     const trigger = this._lastTriggerElement;
     this._lastTriggerElement = null;
     if (!trigger) return;
-    if (!this.wcagFlags.tooltipDialog) return;
+    if (!this.wcagFlags.keyboardNavigation) return;
     if (this.resolvedConfig.tooltipOnHover) return;
     setTimeout(() => {
       try {
-        trigger.focus({ preventScroll: true });
+        this._focusCell(this.focusedCell);
       } catch {
         /* no-op: jsdom / disconnected node may throw on focus options */
       }
@@ -1659,12 +1696,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   /**
    * Bound to the (keydown.escape) listener on the tooltip host element(s).
-   * Routes through `onTooltipClose` only when the dialog contract is active —
-   * otherwise the keydown bubbles to the host page so consumers' own Escape
+   * Routes through `onTooltipClose` only with `keyboardNavigation` on (React
+   * parity) - otherwise the keydown bubbles to the host page so consumers' own Escape
    * handlers (modal dismiss, dropdown close, etc.) keep working.
    */
   onTooltipHostEscape(event: Event): void {
-    if (!this.wcagFlags.tooltipDialog) return;
+    if (!this.wcagFlags.keyboardNavigation) return;
     this.onTooltipClose();
     event.stopPropagation();
   }
@@ -1674,6 +1711,14 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const target = event.target as HTMLElement;
     // If click is on a seat or inside tooltip, let the seat/tooltip handler deal with it
     if (target.closest('.jets-seat--seat, .jets-tooltip')) return;
+    // Custom parts from componentOverrides do not carry the built-in class names:
+    // a click inside a custom seat or custom tooltip must not close the tooltip either.
+    if (this.seatOverride && target.closest('.jets-row__seats')) return;
+    if (
+      (this.tooltipOverride || this.tooltipViewOverride) &&
+      target.closest('.jets-seat-map__tooltip-host, sm-jets-tooltip')
+    )
+      return;
     this.onTooltipClose();
   }
 
@@ -1699,16 +1744,13 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     this.cdr.markForCheck();
     this._emitLayoutUpdated();
     // Re-anchor the roving tabindex to the first interactive seat of the new
-    // deck (commit 7). Best-effort focus call via try/catch — never fail a
-    // deck switch over a focus glitch. Gated by `keyboardNavigation` because
-    // (a) the focus call would re-open a hover tooltip via `onGridFocusin`,
-    // and (b) without the nav handler arrow keys do nothing anyway.
+    // deck (commit 7). Focus itself stays where it is, like the React lib.
+    // Best-effort via try/catch - never fail a deck switch over a DOM glitch.
     if (!this.wcagFlags.keyboardNavigation) return;
     setTimeout(() => {
       try {
         this.focusedCell = this.gridNav.initialCell(index, this.content);
         this._applyRovingTabindex();
-        this._focusCell(this.focusedCell);
       } catch {
         /* no-op: best-effort focus restoration */
       }

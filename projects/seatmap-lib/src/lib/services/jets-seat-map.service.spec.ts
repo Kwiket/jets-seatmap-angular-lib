@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { JetsSeatMapService } from './jets-seat-map.service';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { JetsSeatMapService, clearPassengerSeatsOnUnavailable } from './jets-seat-map.service';
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
 import { IApiSeatmapResponse, IConfig, IDeckData, IFlight, IPassenger, ISeatData, TSeatAvailability } from '../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
+import { DEFAULT_COLOR_THEME, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
 
 function makeSeat(overrides: Partial<ISeatData> = {}): ISeatData {
   return {
@@ -102,10 +102,19 @@ describe('JetsSeatMapService', () => {
       expect(result[0].rows[0].seats[0].type).toBe(ENTITY_TYPE_MAP.aisle);
     });
 
-    it('should return content unchanged for empty availability', () => {
+    it('should return content unchanged for null or undefined availability', () => {
       const content = [makeDeck([makeSeat()])];
+      expect(service.setAvailabilityHandler(content, null)).toBe(content);
+      expect(service.setAvailabilityHandler(content, undefined)).toBe(content);
+    });
+
+    it('should make every seat unavailable for an empty availability list', () => {
+      const content = [makeDeck([makeSeat({ number: '1A' }), makeSeat({ number: '1B', id: 'seat-0-1' })])];
       const result = service.setAvailabilityHandler(content, []);
-      expect(result).toBe(content);
+      expect(result[0].rows[0].seats.map(s => s.status)).toEqual([
+        ENTITY_STATUS_MAP.unavailable,
+        ENTITY_STATUS_MAP.unavailable,
+      ]);
     });
 
     it('should be case-insensitive for seat labels', () => {
@@ -116,6 +125,170 @@ describe('JetsSeatMapService', () => {
       const result = service.setAvailabilityHandler(content, availability);
       expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
       expect(result[0].rows[0].seats[0].price).toBe(25);
+    });
+
+    // ─── colour / price / currency rules (React parity) ─────────────────────
+
+    describe('colour, price and currency', () => {
+      // jsdom has no `CSS` API: a small stub stands in for the browser check.
+      const VALID = ['#00FF00', '#FF0000', '#0000FF', 'rebeccapurple', 'rgb(1, 2, 3)'];
+      beforeEach(() => vi.stubGlobal('CSS', { supports: (_: string, v: string) => VALID.includes(v) }));
+      afterEach(() => vi.unstubAllGlobals());
+
+      // Entries may omit `price` / `currency` at run time (plain JS callers);
+      // the cast lets the tests cover that.
+      const seatOf = (
+        availability: Array<Partial<TSeatAvailability[number]>>,
+        seat = makeSeat({ number: '38B', originalColor: '#0000FF', color: '#0000FF' }),
+        config?: IConfig
+      ) =>
+        service.setAvailabilityHandler([makeDeck([seat])], availability as TSeatAvailability, config)[0].rows[0]
+          .seats[0];
+
+      it('should use the wildcard colour for an entry without colour (38B case)', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD' },
+        ]);
+        expect(seat.color).toBe('#00FF00');
+        expect(seat.price).toBe(70);
+      });
+
+      it('should prefer the entry colour over the wildcard colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD', color: '#FF0000' },
+        ]);
+        expect(seat.color).toBe('#FF0000');
+      });
+
+      it('should keep the seat colour when neither entry nor wildcard has a colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD' },
+          { label: '38B', price: 70, currency: 'USD' },
+        ]);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should keep the seat colour for a seat matched only by a wildcard without colour', () => {
+        const seat = seatOf([{ label: '*', price: 50, currency: 'USD' }]);
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should ignore an invalid colour and keep the seat colour', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'USD', color: '#00FF00' },
+          { label: '38B', price: 70, currency: 'USD', color: 'not-a-colour' },
+        ]);
+        expect(seat.color).toBe('#0000FF');
+      });
+
+      it('should accept any valid CSS colour', () => {
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'rebeccapurple' }]).color).toBe(
+          'rebeccapurple'
+        );
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'rgb(1, 2, 3)' }]).color).toBe('rgb(1, 2, 3)');
+      });
+
+      it('should accept any non-empty colour when the CSS API is missing', () => {
+        vi.unstubAllGlobals();
+        expect(seatOf([{ label: '38B', price: 1, currency: 'USD', color: 'not-a-colour' }]).color).toBe('not-a-colour');
+      });
+
+      it('should take price and currency from the wildcard per field', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'EUR' },
+          { label: '38B', color: '#FF0000' },
+        ]);
+        expect(seat.price).toBe(50);
+        expect(seat.currency).toBe('EUR');
+      });
+
+      it('should keep an entry price of 0 instead of the wildcard price', () => {
+        const seat = seatOf([
+          { label: '*', price: 50, currency: 'EUR' },
+          { label: '38B', price: 0 },
+        ]);
+        expect(seat.price).toBe(0);
+        expect(seat.currency).toBe('EUR');
+      });
+
+      it('should drop the price when there is no currency anywhere', () => {
+        const seat = seatOf([{ label: '38B', price: 70 }]);
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
+        expect(seat.price).toBeUndefined();
+      });
+
+      it('should keep the price without seat currency when config.currencySign is set', () => {
+        const seat = seatOf([{ label: '38B', price: 70 }], undefined, { currencySign: '$' } as IConfig);
+        expect(seat.price).toBe(70);
+      });
+
+      it('should leave the price empty when neither entry nor wildcard has a price', () => {
+        const seat = seatOf([{ label: '38B', currency: 'USD' }]);
+        expect(seat.price).toBeUndefined();
+      });
+    });
+
+    describe('selected seats', () => {
+      const passenger = makePassenger({ seat: { seatLabel: '1A' } });
+      const selectedSeat = () => makeSeat({ status: ENTITY_STATUS_MAP.selected, passenger });
+
+      it('should keep a selected seat selected when its own entry is in the list', () => {
+        const result = service.setAvailabilityHandler(
+          [makeDeck([selectedSeat()])],
+          [{ label: '1A', price: 10, currency: 'USD' }]
+        );
+        const seat = result[0].rows[0].seats[0];
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.selected);
+        expect(seat.passenger).toEqual(passenger);
+      });
+
+      it('should make a selected seat available without passenger when only the wildcard matches', () => {
+        const result = service.setAvailabilityHandler(
+          [makeDeck([selectedSeat()])],
+          [{ label: '*', price: 10, currency: 'USD' }]
+        );
+        const seat = result[0].rows[0].seats[0];
+        expect(seat.status).toBe(ENTITY_STATUS_MAP.available);
+        expect(seat.passenger).toBeNull();
+      });
+    });
+
+    describe('seats missing from the list', () => {
+      it('should clear price, passenger and extra data and use the unavailable colour', () => {
+        const seat = makeSeat({
+          number: '2B',
+          price: 30,
+          currency: 'USD',
+          passenger: makePassenger(),
+          passengerTypes: ['ADT'],
+          additionalProps: [{ title: 'x' } as any],
+        });
+        const result = service.setAvailabilityHandler([makeDeck([seat])], [{ label: '1A', price: 1, currency: 'USD' }]);
+        const out = result[0].rows[0].seats[0];
+
+        expect(out.status).toBe(ENTITY_STATUS_MAP.unavailable);
+        expect(out.price).toBeUndefined();
+        expect(out.currency).toBeUndefined();
+        expect(out.passenger).toBeNull();
+        expect(out.passengerTypes).toEqual(['ADT', 'CHD', 'INF']);
+        expect(out.additionalProps).toBeUndefined();
+        expect(out.color).toBe(DEFAULT_COLOR_THEME.seatUnavailableColor);
+      });
+
+      it('should use colorTheme.notAvailableSeatsColor from config', () => {
+        const config = { colorTheme: { notAvailableSeatsColor: '#123456' } } as IConfig;
+        const result = service.setAvailabilityHandler([makeDeck([makeSeat({ number: '2B' })])], [], config);
+        expect(result[0].rows[0].seats[0].color).toBe('#123456');
+      });
+
+      it('should not change seats matched by a wildcard without colour to the unavailable colour', () => {
+        const seat = makeSeat({ number: '2B', originalColor: '#0000FF', color: '#0000FF' });
+        const result = service.setAvailabilityHandler([makeDeck([seat])], [{ label: '*', price: 5, currency: 'USD' }]);
+        expect(result[0].rows[0].seats[0].color).toBe('#0000FF');
+      });
     });
 
     // ─── additionalProps wiring (React parity) ──────────────────────────────
@@ -301,6 +474,15 @@ describe('JetsSeatMapService', () => {
       expect(resultSeat.passenger).toEqual(passenger);
     });
 
+    it('should keep the availability colour of a seat it selects', () => {
+      const seat = makeSeat({ number: '3C', color: '#00ff00', originalColor: '#0000ff' });
+      const passenger = makePassenger({ seat: { price: 0, seatLabel: '3C' } });
+
+      const resultSeat = service.setPassengersHandler([makeDeck([seat])], [passenger])[0].rows[0].seats[0];
+      expect(resultSeat.status).toBe(ENTITY_STATUS_MAP.selected);
+      expect(resultSeat.color).toBe('#00ff00');
+    });
+
     it('should not modify seats without matching passenger', () => {
       const seat = makeSeat({ number: '4D' });
       const content = [makeDeck([seat])];
@@ -311,10 +493,29 @@ describe('JetsSeatMapService', () => {
       expect(result[0].rows[0].seats[0].passenger).toBeUndefined();
     });
 
-    it('should return content unchanged for empty passengers', () => {
-      const content = [makeDeck([makeSeat()])];
-      const result = service.setPassengersHandler(content, []);
-      expect(result).toBe(content);
+    it('should make every selected seat available for an empty list', () => {
+      const seat = makeSeat({ status: ENTITY_STATUS_MAP.selected, passenger: makePassenger() });
+      const result = service.setPassengersHandler([makeDeck([seat])], []);
+      expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
+      expect(result[0].rows[0].seats[0].passenger).toBeNull();
+    });
+
+    it('should make a selected seat available when no passenger holds it any more', () => {
+      const seat = makeSeat({ number: '3C', status: ENTITY_STATUS_MAP.selected, passenger: makePassenger() });
+      const passenger = makePassenger({ seat: { seatLabel: '4D' } });
+
+      const result = service.setPassengersHandler([makeDeck([seat])], [passenger]);
+      expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
+      expect(result[0].rows[0].seats[0].passenger).toBeNull();
+    });
+
+    it('should not put a passenger on an unavailable seat', () => {
+      const seat = makeSeat({ number: '3C', status: ENTITY_STATUS_MAP.unavailable });
+      const passenger = makePassenger({ seat: { seatLabel: '3C' } });
+
+      const result = service.setPassengersHandler([makeDeck([seat])], [passenger]);
+      expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.unavailable);
+      expect(result[0].rows[0].seats[0].passenger).toBeUndefined();
     });
 
     it('should be case-insensitive for seat labels', () => {
@@ -324,6 +525,30 @@ describe('JetsSeatMapService', () => {
 
       const result = service.setPassengersHandler(content, [passenger]);
       expect(result[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.selected);
+    });
+  });
+
+  // ─── clearPassengerSeatsOnUnavailable ─────────────────────────────────────
+
+  describe('clearPassengerSeatsOnUnavailable', () => {
+    const content = [
+      makeDeck([
+        makeSeat({ number: '1A', status: ENTITY_STATUS_MAP.unavailable }),
+        makeSeat({ id: 'seat-0-1', number: '1B', status: ENTITY_STATUS_MAP.available }),
+      ]),
+    ];
+
+    it('should drop the seat of a passenger whose seat is unavailable and keep the others', () => {
+      const p1 = makePassenger({ id: 'p1', seat: { seatLabel: '1a' } });
+      const p2 = makePassenger({ id: 'p2', seat: { seatLabel: '1B' } });
+      const p3 = makePassenger({ id: 'p3' });
+
+      const result = clearPassengerSeatsOnUnavailable(content, [p1, p2, p3]);
+
+      expect(result[0].seat).toBeNull();
+      expect(result[1]).toBe(p2);
+      expect(result[2]).toBe(p3);
+      expect(p1.seat?.seatLabel).toBe('1a');
     });
   });
 
@@ -397,9 +622,9 @@ describe('JetsSeatMapService', () => {
 
       const result = service.unselectSeatHandler(content, seat, passengers);
 
-      expect(result.passengers[0].seat).toBeUndefined();
+      expect(result.passengers[0].seat).toBeNull();
       expect(result.data[0].rows[0].seats[0].status).toBe(ENTITY_STATUS_MAP.available);
-      expect(result.data[0].rows[0].seats[0].passenger).toBeUndefined();
+      expect(result.data[0].rows[0].seats[0].passenger).toBeNull();
     });
 
     it('should not modify other passengers', () => {
@@ -409,8 +634,70 @@ describe('JetsSeatMapService', () => {
       const p2 = makePassenger({ id: 'p2', seat: { price: 30, seatLabel: '8D' } });
 
       const result = service.unselectSeatHandler(content, seat, [p1, p2]);
-      expect(result.passengers[0].seat).toBeUndefined();
+      expect(result.passengers[0].seat).toBeNull();
       expect(result.passengers[1].seat?.seatLabel).toBe('8D');
+    });
+  });
+
+  // calculateTooltipData
+
+  describe('calculateTooltipData', () => {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top }) as DOMRect;
+
+    // outer element (page) > sm-jets-seat-map > map container; the seat is positioned by its rect only.
+    function setup(seatRect: DOMRect, outerRect = rect(0, 0, 1000, 500)) {
+      const outer = document.createElement('div');
+      const host = document.createElement('sm-jets-seat-map');
+      const map = document.createElement('div');
+      const seat = document.createElement('div');
+      outer.appendChild(host);
+      host.appendChild(map);
+      map.appendChild(seat);
+      document.body.appendChild(outer);
+      outer.getBoundingClientRect = () => outerRect;
+      map.getBoundingClientRect = () => rect(100, 50, 2000, 400);
+      seat.getBoundingClientRect = () => seatRect;
+      return { seat, map, outer };
+    }
+
+    beforeEach(() => vi.stubGlobal('innerHeight', 1000));
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    });
+
+    it('vertical: returns only the existing fields (no horizontal data)', () => {
+      const { seat, map } = setup(rect(300, 600, 30, 30));
+      const data = service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', false);
+      expect(data).toEqual({
+        seat: makeSeat(),
+        top: 538,
+        left: 207,
+        nextPassenger: null,
+        lang: 'EN',
+        openBelow: false,
+      });
+    });
+
+    it('horizontal: keeps top / left / openBelow and adds the seat box and map height', () => {
+      const { seat, map } = setup(rect(300, 600, 30, 30));
+      const data = service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', true);
+      expect(data).toMatchObject({ top: 538, left: 215, openBelow: false, horizontal: true, mapHeight: 400 });
+      expect(data.seatBox).toEqual({ left: 200, right: 230, top: 550, bottom: 580 });
+    });
+
+    it('horizontal: prefers the left side only when the seat is past the centre of the element around the map', () => {
+      const left = setup(rect(400, 100, 30, 30));
+      expect(service.calculateTooltipData(makeSeat(), left.seat, left.map, null, 'EN', true).preferLeft).toBe(false);
+      const right = setup(rect(600, 100, 30, 30));
+      expect(service.calculateTooltipData(makeSeat(), right.seat, right.map, null, 'EN', true).preferLeft).toBe(true);
+    });
+
+    it('horizontal: uses the map box when the element around the map has no size', () => {
+      // Map centre is 1100; the zero-size outer box would put every seat past its centre.
+      const { seat, map } = setup(rect(600, 100, 30, 30), rect(0, 0, 0, 0));
+      expect(service.calculateTooltipData(makeSeat(), seat, map, null, 'EN', true).preferLeft).toBe(false);
     });
   });
 
@@ -431,6 +718,11 @@ describe('JetsSeatMapService', () => {
 
     it('should return null for empty passengers array', () => {
       expect(service.getNextPassenger([])).toBeNull();
+    });
+
+    it('should count a passenger with a seat but no seat label as not seated', () => {
+      const p1 = makePassenger({ id: 'p1', seat: {} as IPassenger['seat'] });
+      expect(service.getNextPassenger([p1])?.id).toBe('p1');
     });
 
     it('should skip readOnly passengers and pick the next regular one (React parity)', () => {
@@ -466,6 +758,24 @@ describe('JetsSeatMapService', () => {
     it('should truncate abbreviation to 2 characters', () => {
       const result = service.addAbbrToPassengers([makePassenger({ passengerLabel: 'Anna Maria Smith' })]);
       expect(result[0].abbr).toBe('AM');
+    });
+
+    it('should take the first 2 letters, upper-cased, of a one-word label (React parity)', () => {
+      const result = service.addAbbrToPassengers([makePassenger({ passengerLabel: 'John' })]);
+      expect(result[0].abbr).toBe('JO');
+    });
+
+    it('should keep the case of initials of a multi-word label (React parity)', () => {
+      const result = service.addAbbrToPassengers([makePassenger({ passengerLabel: 'john snow' })]);
+      expect(result[0].abbr).toBe('js');
+    });
+
+    it('should number unlabelled passengers by position', () => {
+      const result = service.addAbbrToPassengers([
+        makePassenger({ id: 'a', passengerLabel: undefined }),
+        makePassenger({ id: 'b', passengerLabel: undefined }),
+      ]);
+      expect(result.map(p => p.abbr)).toEqual(['P1', 'P2']);
     });
 
     it('should return empty array for undefined input', () => {
@@ -578,6 +888,19 @@ describe('JetsSeatMapService', () => {
       return new JetsSeatMapService(apiService, new JetsSeatMapPreparerService());
     }
 
+    it('sends all host flight fields, with lang and units from the config', async () => {
+      const getSeatmapData = vi.fn().mockResolvedValue({});
+      const apiService = { getSeatmapData } as unknown as JetsSeatMapApiService;
+      const hostFlight = { ...flight, exitRowsLeft: [10, 20], exitRowsRight: [12], extra: 'x', lang: 'FR' };
+      await new JetsSeatMapService(apiService, new JetsSeatMapPreparerService()).getSeatMapData(
+        hostFlight,
+        undefined,
+        undefined,
+        { ...config, units: 'metric' }
+      );
+      expect(getSeatmapData.mock.calls[0][0]).toEqual({ ...hostFlight, lang: 'EN', units: 'metric' });
+    });
+
     it('returns the plane data from the API as is', async () => {
       const plane = { id: 'p1', brand: 'Boeing', model: '788', noseType: 'B787' };
       const result = await serviceWithApiResponse({ plane }).getSeatMapData(flight, undefined, undefined, config);
@@ -588,6 +911,36 @@ describe('JetsSeatMapService', () => {
       const response = { plane: null } as unknown as IApiSeatmapResponse;
       const result = await serviceWithApiResponse(response).getSeatMapData(flight, undefined, undefined, config);
       expect(result.plane).toBeNull();
+    });
+
+    it('prepares the same content again from the saved API answer and does not change the answer', async () => {
+      const response: IApiSeatmapResponse = {
+        decks: [
+          {
+            rows: [
+              {
+                number: 2,
+                topOffset: 150,
+                seatScheme: 'S-S',
+                classCode: 'E',
+                seats: [{ letter: 'A' }, { letter: 'B' }],
+              },
+              { number: 1, topOffset: 0, seatScheme: 'S-S', classCode: 'E', seats: [{ letter: 'A' }, { letter: 'B' }] },
+            ],
+          },
+        ],
+      };
+      const before = JSON.stringify(response);
+      const mapConfig = { ...config, width: 400 };
+      const svc = serviceWithApiResponse(response);
+      const withoutIds = (content: IDeckData[]) => JSON.stringify(content, (k, v) => (k === 'uniqId' ? undefined : v));
+
+      const loaded = await svc.getSeatMapData(flight, undefined, undefined, mapConfig);
+      const again = svc.prepareSeatMapData(loaded.apiResponse!, flight, undefined, undefined, mapConfig);
+
+      expect(withoutIds(again.content)).toBe(withoutIds(loaded.content));
+      expect(again.availableCabins).toEqual(loaded.availableCabins);
+      expect(JSON.stringify(response)).toBe(before);
     });
   });
 });

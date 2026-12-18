@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
 import { IApiSeatmapResponse, IConfig } from '../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
+import {
+  DEFAULT_SUPPORTED_FEATURES,
+  ENTITY_STATUS_MAP,
+  ENTITY_TYPE_MAP,
+  LOCALES_MAP,
+  SEAT_FEATURES_ICONS,
+} from '../constants';
 
 const baseConfig: IConfig = {
   width: 350,
@@ -338,6 +344,160 @@ describe('JetsSeatMapPreparerService', () => {
       const power = features.find(f => f.key === 'power');
       expect(power?.title).toBe('USB and power plug');
       expect(power?.value).toBe(true);
+    });
+
+    describe.each([
+      ['with seatScheme', { seatScheme: 'S', number: 1, seatType: 1 }],
+      ['without seatScheme', {}],
+    ])('cabin amenities per class, rows %s', (_name, row) => {
+      const ENTERTAINMENT = { exists: true, summary: 'Free entertainment' };
+      const WIFI = { exists: true, summary: 'Wi-Fi enabled' };
+      const AC_USB = { exists: true, summary: 'Power available: AC/USB', powerOutlet: true, usbPort: true };
+      const USB = { exists: true, summary: 'Power available: USB', powerOutlet: false, usbPort: true };
+
+      function featuresOf(
+        amenitiesByClass: Record<string, unknown>,
+        classCode: string,
+        features: Record<string, unknown> = {}
+      ) {
+        const seat = { letter: 'A', seatNumber: '1A', seatType: 1, features };
+        const response = {
+          // Flight-level data must not be used when there is data per class.
+          entertainment: ENTERTAINMENT,
+          wifi: WIFI,
+          power: AC_USB,
+          amenitiesByClass,
+          decks: [{ rows: [{ ...row, classCode, seats: [seat] }] }],
+        } as unknown as IApiSeatmapResponse;
+        const prepared = service.prepareContent(response, baseConfig)[0].rows[0].seats.find(s => s.number === '1A');
+        return prepared?.features ?? [];
+      }
+
+      it('takes the amenities of the class of the seat', () => {
+        const byClass = {
+          B: { power: AC_USB, wifi: WIFI },
+          E: { wifi: WIFI, power: USB, entertainment: ENTERTAINMENT },
+        };
+        expect(featuresOf(byClass, 'B').map(f => f.value)).toEqual(['Power available: AC/USB', 'Wi-Fi enabled']);
+        expect(featuresOf(byClass, 'E').map(f => f.value)).toEqual([
+          'Free entertainment',
+          'Power available: USB',
+          'Wi-Fi enabled',
+        ]);
+      });
+
+      it('uses one power key and title for every kind of power', () => {
+        for (const power of [AC_USB, USB]) {
+          expect(featuresOf({ E: { power } }, 'E')).toEqual([
+            {
+              key: 'power',
+              title: LOCALES_MAP['EN']['power'],
+              icon: SEAT_FEATURES_ICONS['power'],
+              value: power.summary,
+              uniqId: expect.anything(),
+            },
+          ]);
+        }
+      });
+
+      it('shows nothing for a class without data', () => {
+        expect(featuresOf({ B: { power: AC_USB } }, 'E')).toEqual([]);
+        expect(featuresOf({}, 'E')).toEqual([]);
+      });
+
+      it('needs both `exists` and `summary`', () => {
+        const amenities = {
+          entertainment: { exists: null, summary: 'n/a' },
+          power: { exists: false, summary: 'No power' },
+          wifi: { exists: true },
+        };
+        expect(featuresOf({ E: amenities }, 'E')).toEqual([]);
+      });
+
+      it('prefers the value of the seat, also an empty one', () => {
+        const byClass = { E: { entertainment: ENTERTAINMENT, wifi: WIFI } };
+        expect(featuresOf(byClass, 'E', { audioVideo: '+', wifi: null })).toMatchObject([
+          { key: 'audioVideo', icon: SEAT_FEATURES_ICONS['+'], title: LOCALES_MAP['EN']['audioVideo'], value: true },
+        ]);
+      });
+
+      it('shows Bluetooth of the seat, not of the cabin', () => {
+        const byClass = { E: { bluetooth: { exists: true, summary: 'Bluetooth audio' } } };
+        expect(featuresOf(byClass, 'E')).toEqual([]);
+        expect(featuresOf(byClass, 'E', { bluetooth: '+' })).toMatchObject([{ key: 'bluetooth' }]);
+      });
+    });
+
+    // Both API formats: rows with `seatScheme` (all real answers) and rows without it.
+    describe.each([
+      ['with seatScheme', { seatScheme: 'S', number: 1, seatType: 1, classCode: 'E' }],
+      ['without seatScheme', {}],
+    ])('seat features, rows %s', (_name, row) => {
+      function featuresOf(features: Record<string, unknown>, lang = 'EN') {
+        const seat = { letter: 'A', seatNumber: '1A', seatType: 1, features };
+        const response = { decks: [{ rows: [{ ...row, seats: [seat] }] }] } as unknown as IApiSeatmapResponse;
+        const config = { ...baseConfig, lang } as IConfig;
+        const prepared = service.prepareContent(response, config)[0].rows[0].seats.find(s => s.number === '1A');
+        return prepared?.features ?? [];
+      }
+      const keysOf = (features: Record<string, unknown>) => featuresOf(features).map(f => f.key);
+
+      it.each(DEFAULT_SUPPORTED_FEATURES)('shows %s by the sign from the API', key => {
+        const text = LOCALES_MAP['EN'][key];
+        expect(featuresOf({ [key]: '+' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS['+'], title: text, value: true, uniqId: expect.anything() },
+        ]);
+        expect(featuresOf({ [key]: '-' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS['-'], title: null, value: text, uniqId: expect.anything() },
+        ]);
+        expect(featuresOf({ [key]: '2 m' })).toEqual([
+          { key, icon: SEAT_FEATURES_ICONS[key] ?? '', title: text, value: '2 m', uniqId: expect.anything() },
+        ]);
+      });
+
+      it('shows a key without a text by its name', () => {
+        expect(featuresOf({ brandNew: '+' })[0]).toMatchObject({ key: 'brandNew', title: 'brandNew', value: true });
+      });
+
+      it('skips empty values and measurements', () => {
+        expect(
+          keysOf({ minibar: '', noWindow: null, narrower: false, pitch: '80 cm', width: '45 cm', recline: '7 cm' })
+        ).toEqual([]);
+      });
+
+      it('keeps the side of a bare true', () => {
+        expect(featuresOf({ nearGalley: true })[0]).toMatchObject({ title: null, icon: SEAT_FEATURES_ICONS['-'] });
+        expect(featuresOf({ extraLegroom: true })[0]).toMatchObject({ value: true, icon: SEAT_FEATURES_ICONS['+'] });
+        expect(featuresOf({ bluetooth: true })[0]).toMatchObject({
+          value: true,
+          icon: SEAT_FEATURES_ICONS['bluetooth'],
+        });
+      });
+
+      it('orders general, pros, cons; new keys follow the known ones', () => {
+        expect(
+          keysOf({
+            doNotRecline: '-',
+            nearLavatory: '-',
+            minibar: '+',
+            exitRow: '+',
+            nearGalley: '+',
+            extraLegroom: '+',
+            bluetooth: true,
+          })
+        ).toEqual(['bluetooth', 'extraLegroom', 'exitRow', 'nearGalley', 'minibar', 'nearLavatory', 'doNotRecline']);
+      });
+
+      it('merges power and USB flags into one amenity', () => {
+        expect(featuresOf({ usbPort: true, powerOutlet: true })).toMatchObject([
+          { key: 'powerOutlet', title: 'USB and power plug', value: true },
+        ]);
+        expect(featuresOf({ usbPort: true })).toMatchObject([{ key: 'usbPort', title: LOCALES_MAP['EN']['usbPlug'] }]);
+      });
+
+      it('uses the text of the feature key', () => {
+        expect(featuresOf({ extraLegroom: '+' }, 'DE')[0].title).toBe(LOCALES_MAP['DE']['extraLegroom']);
+      });
     });
 
     it('should handle multiple decks', () => {
@@ -735,6 +895,23 @@ describe('JetsSeatMapPreparerService', () => {
       topOffset,
       seats: [{ letter: 'A', seatNumber: `${topOffset}A`, type: 0, seatType: 0, available: true }],
     });
+    // The trim is off by default (like the React lib); these tests turn it on with the old default gap.
+    const trimConfig: IConfig = { ...baseConfig, partitionGap: 4 };
+
+    it('leaves an overlapped bulk untouched by default, like the React lib', () => {
+      const response: IApiSeatmapResponse = {
+        decks: [
+          {
+            rows: [oneSeatRow(0)],
+            bulks: [{ id: '26', topOffset: 80, height: 50, width: 40 }],
+          },
+        ],
+      };
+      const result = service.prepareContent(response, baseConfig);
+      const bulks = result[0].extras?.bulks ?? [];
+      expect(bulks[0].topOffset).toBe(80);
+      expect(bulks[0].height).toBe(50);
+    });
 
     it('shifts a bulk down when the row above overlaps its top edge', () => {
       // Row bbox [0, 100], bulk bbox [80, 130]. Row.bottom (100) bites 20 into the bulk.
@@ -747,7 +924,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks).toHaveLength(1);
       expect(bulks[0].topOffset).toBe(104);
@@ -765,7 +942,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(100);
       expect(bulks[0].height).toBe(16);
@@ -783,7 +960,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(80);
       expect(bulks[0].height).toBe(50);
@@ -817,7 +994,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulks = result[0].extras?.bulks ?? [];
       expect(bulks[0].topOffset).toBe(200);
       expect(bulks[0].height).toBe(50);
@@ -835,7 +1012,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulk = result[0].extras?.bulks?.[0];
       expect(bulk?.topOffset).toBe(104);
       // API-space height divides out the same bulkScale that jets-bulk applies at render time,
@@ -871,7 +1048,7 @@ describe('JetsSeatMapPreparerService', () => {
           },
         ],
       };
-      const result = service.prepareContent(response, baseConfig);
+      const result = service.prepareContent(response, trimConfig);
       const bulk = result[0].extras?.bulks?.[0];
       expect(bulk?.topOffset).toBe(1066);
       expect(bulk?.height).toBe(308);

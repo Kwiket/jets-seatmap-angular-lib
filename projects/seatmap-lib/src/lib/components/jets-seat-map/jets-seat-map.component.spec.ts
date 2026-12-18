@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
+import { Component, Input, inject } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { LiveAnnouncer } from '@angular/cdk/a11y';
@@ -93,6 +94,51 @@ function makeMultiDeckData(): IDeckData[] {
       title: 'Lower deck',
     },
   ];
+}
+
+// ─── Custom parts for componentOverrides click tests ───────────────────────
+
+@Component({
+  selector: 'test-custom-seat',
+  standalone: true,
+  template: `<button type="button" class="custom-seat" (click)="onClick($event)">{{ data?.number }}</button>`,
+})
+class CustomSeatComponent {
+  @Input() data?: ISeatData;
+  @Input() colorTheme: unknown;
+  @Input() showPrice: unknown;
+  @Input() currencyOverride: unknown;
+  @Input() scale: unknown;
+  @Input() ariaLabel: unknown;
+  @Input() ariaSelected: unknown;
+  @Input() ariaDisabled: unknown;
+  @Input() rovingTabindex: unknown;
+  @Input() colIndex: unknown;
+  @Input() rowIndex: unknown;
+  @Input() lang: unknown;
+  private map = inject(JetsSeatMapComponent);
+  onClick(event: Event): void {
+    this.map.onSeatClick({ seat: this.data!, element: event.currentTarget as HTMLElement, event });
+  }
+}
+
+@Component({
+  selector: 'test-custom-tooltip',
+  standalone: true,
+  template: `<div class="custom-tooltip">Custom tooltip</div>`,
+})
+class CustomTooltipComponent {
+  @Input() data: unknown;
+  @Input() isSelectAvailable: unknown;
+  @Input() showActions: unknown;
+  @Input() showPrice: unknown;
+  @Input() colorTheme: unknown;
+  @Input() rightToLeft: unknown;
+  @Input() hiddenSeatFeatures: unknown;
+  @Input() currencyOverride: unknown;
+  @Input() showSelectRestrictionReason: unknown;
+  @Input() dialogMode: unknown;
+  @Input() sidePanel: unknown;
 }
 
 // ─── Mock JetsSeatMapService ────────────────────────────────────────────────────
@@ -213,19 +259,16 @@ describe('JetsSeatMapComponent', () => {
       expect(noData).toBeTruthy();
     });
 
-    it('should show error message on API failure', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 500,
-        message: 'Server Error',
-      });
+    it('should show only the no-data view on API failure, without the error text (React parity)', async () => {
+      mockService.getSeatMapData.mockRejectedValue(new Error('postData: 500 - Server Error'));
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(component.error).toBeTruthy();
-      expect(component.error).toContain('500');
-      const errorEl = fixture.nativeElement.querySelector('.jets-seat-map__error');
-      expect(errorEl).toBeTruthy();
+      expect(component.error).toBe('postData: 500 - Server Error');
+      expect(fixture.nativeElement.querySelector('sm-jets-no-data')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.jets-seat-map__error')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('Server Error');
     });
 
     it('should not render if flight has no id', async () => {
@@ -264,9 +307,11 @@ describe('JetsSeatMapComponent', () => {
       expect(mockService.addAbbrToPassengers).toHaveBeenCalledWith(passengers);
     });
 
-    it('should set active deck index from input', () => {
+    it('should set active deck index from input after load', async () => {
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
       component.currentDeckIndex = 1;
       fixture.detectChanges();
+      await fixture.whenStable();
       expect(component.activeDeckIndex).toBe(1);
     });
 
@@ -345,7 +390,7 @@ describe('JetsSeatMapComponent', () => {
     });
 
     it('should emit loadError on API failure', async () => {
-      mockService.getSeatMapData.mockRejectedValue({ status: 403, message: 'Forbidden' });
+      mockService.getSeatMapData.mockRejectedValue(new Error('getData: 403 - Forbidden'));
 
       const spy = vi.fn();
       component.loadError.subscribe(spy);
@@ -572,6 +617,140 @@ describe('JetsSeatMapComponent', () => {
       component.config = makeConfig({ builtInDeckSelector: false });
       expect(component.showDeckSelector).toBe(false);
     });
+
+    // Like the React lib (SeatMap.js:277-278, 905): the selector exists only
+    // in single-deck mode and never in the list view.
+    it('should hide deck selector when singleDeckMode is false', () => {
+      fixture.componentRef.setInput('config', makeConfig({ singleDeckMode: false }));
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+      expect(fixture.nativeElement.querySelector('.jets-deck-selector')).toBeNull();
+    });
+
+    it('should hide deck selector in the list view', () => {
+      fixture.componentRef.setInput('config', makeConfig({ wcag: { alternativeView: 'list' } }));
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+      expect(fixture.nativeElement.querySelector('.jets-deck-selector')).toBeNull();
+    });
+
+    it('renders the deck selector inside the map, with no header strip above it', () => {
+      const selector = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(selector.closest('.jets-seat-map')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.jets-seatmap-header')).toBeNull();
+    });
+
+    it('places the deck selector top-right in RTL', () => {
+      fixture.componentRef.setInput('config', makeConfig({ rightToLeft: true }));
+      fixture.detectChanges();
+      const selector = fixture.nativeElement.querySelector('.jets-deck-selector') as HTMLElement;
+      expect(selector.style.right).toBe('0px');
+      expect(selector.style.left).toBe('auto');
+    });
+
+    it('moves the view toggle to the left in RTL', () => {
+      fixture.componentRef.setInput('config', makeConfig({ rightToLeft: true, wcag: { alternativeView: 'auto' } }));
+      fixture.detectChanges();
+      const toggle = fixture.nativeElement.querySelector('.jets-seat-map__view-toggle') as HTMLElement;
+      expect(toggle.classList).toContain('jets-seat-map__view-toggle--rtl');
+    });
+
+    it('should not show deck selector with only one deck', async () => {
+      mockService.getSeatMapData.mockResolvedValue({ content: [makeDeckData()], media: null, availableCabins: [] });
+      component.flight = makeFlight({ id: 'one-deck' });
+      component.ngOnChanges({
+        flight: { previousValue: null, currentValue: component.flight, firstChange: false, isFirstChange: () => false },
+      } as any);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(component.showDeckSelector).toBe(false);
+    });
+  });
+
+  describe('currentDeckIndex on load (React parity)', () => {
+    const loadWith = async (index: number, config: Partial<IConfig> = {}) => {
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
+      component.config = makeConfig(config);
+      component.currentDeckIndex = index;
+      const spy = vi.fn();
+      component.layoutUpdated.subscribe(spy);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise(r => setTimeout(r, 0));
+      fixture.detectChanges();
+      return spy;
+    };
+
+    it('opens the given deck', async () => {
+      const spy = await loadWith(1);
+      expect(component.activeDeckIndex).toBe(1);
+      expect(spy.mock.calls[0][0]).toMatchObject({ currentDeckIndex: 1 });
+    });
+
+    for (const bad of [5, -1, 1.5]) {
+      it(`ignores ${bad} (out of range): deck 1 is shown, never an empty map`, async () => {
+        const spy = await loadWith(bad);
+        expect(component.activeDeckIndex).toBe(0);
+        expect(component.visibleDecks).toHaveLength(1);
+        expect(spy.mock.calls[0][0]).toMatchObject({ currentDeckIndex: 0 });
+      });
+    }
+
+    it('is ignored when singleDeckMode is false', async () => {
+      await loadWith(1, { singleDeckMode: false });
+      expect(component.activeDeckIndex).toBe(0);
+    });
+
+    it('is ignored on a later change when singleDeckMode is false', async () => {
+      await loadWith(0, { singleDeckMode: false });
+      component.currentDeckIndex = 1;
+      component.ngOnChanges({
+        currentDeckIndex: { previousValue: 0, currentValue: 1, firstChange: false, isFirstChange: () => false },
+      } as any);
+      expect(component.activeDeckIndex).toBe(0);
+    });
+  });
+
+  describe('horizontal + rightToLeft scroll (React parity)', () => {
+    let box: HTMLElement;
+    beforeEach(() => {
+      // The integrator's box around the map; jsdom has no layout, so fake a
+      // scrollable width.
+      box = document.createElement('div');
+      Object.defineProperty(box, 'scrollWidth', { value: 2000 });
+      box.appendChild(fixture.nativeElement);
+      document.body.appendChild(box);
+      mockService.getSeatMapData.mockResolvedValue({ content: makeMultiDeckData(), media: null, availableCabins: [] });
+    });
+    afterEach(() => box.remove());
+
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      for (let i = 0; i < 3; i++) await new Promise(r => setTimeout(r, 0));
+    };
+
+    it('scrolls the box around the map to the right end after load and after a deck switch', async () => {
+      component.config = makeConfig({ horizontal: true, rightToLeft: true });
+      await settle();
+      expect(box.scrollLeft).toBe(2000);
+
+      box.scrollLeft = 0;
+      component.onDeckSelect(1);
+      await settle();
+      expect(box.scrollLeft).toBe(2000);
+    });
+
+    for (const config of [
+      { horizontal: true, rightToLeft: false },
+      { horizontal: false, rightToLeft: true },
+    ]) {
+      it(`does not scroll with ${JSON.stringify(config)}`, async () => {
+        component.config = makeConfig(config);
+        await settle();
+        expect(box.scrollLeft).toBe(0);
+      });
+    }
   });
 
   // ─── Tooltip state ────────────────────────────────────────────────────
@@ -627,8 +806,8 @@ describe('JetsSeatMapComponent', () => {
   // ─── Tooltip focus return (commit 11 / WCAG 2.4.3) ────────────────────
   describe('Tooltip focus return', () => {
     beforeEach(() => {
-      // Focus-return belongs to the dialog contract.
-      component.config = makeConfig({ wcag: { tooltipDialog: true } });
+      // Focus return belongs to keyboard navigation (React parity).
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
     });
 
     it('_showTooltip records the trigger element as _lastTriggerElement', async () => {
@@ -643,31 +822,122 @@ describe('JetsSeatMapComponent', () => {
       expect((component as any)._lastTriggerElement).toBe(trigger);
     });
 
-    it('onTooltipClose schedules a focus restoration on the stored trigger', async () => {
+    it('onTooltipClose schedules a focus restoration on the focused grid cell', async () => {
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
 
-      // Use a real button so .focus() actually works in jsdom.
       const trigger = document.createElement('button');
-      document.body.appendChild(trigger);
-      const focusSpy = vi.spyOn(trigger, 'focus');
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell').mockImplementation(() => {});
 
       vi.useFakeTimers();
       try {
         component.onSeatClick({ seat: makeSeat(), element: trigger });
+        (component as any).focusedCell = { deckIdx: 0, rowIdx: 2, colIdx: 1 };
         component.onTooltipClose();
         // Restoration is deferred via setTimeout(0) so the tooltip DOM has
         // time to detach before focus moves.
-        expect(focusSpy).not.toHaveBeenCalled();
+        expect(focusCellSpy).not.toHaveBeenCalled();
         vi.advanceTimersByTime(10);
-        expect(focusSpy).toHaveBeenCalledTimes(1);
+        expect(focusCellSpy).toHaveBeenCalledWith({ deckIdx: 0, rowIdx: 2, colIdx: 1 });
         // After restoration, the stored reference is cleared.
         expect((component as any)._lastTriggerElement).toBeNull();
       } finally {
         vi.useRealTimers();
-        document.body.removeChild(trigger);
       }
+    });
+
+    it('returns no focus with keyboardNavigation off, even with tooltipDialog on', async () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell').mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        component.onSeatClick({ seat: makeSeat(), element: document.createElement('button') });
+        component.onTooltipClose();
+        vi.advanceTimersByTime(10);
+        expect(focusCellSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('Escape follows keyboardNavigation (React parity)', () => {
+    const openTooltip = () => ({ seat: makeSeat(), top: 0, left: 0, nextPassenger: null, lang: 'EN' }) as any;
+
+    it('grid Escape closes the tooltip with keyboardNavigation on and tooltipDialog off', () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
+      component.activeTooltip = openTooltip();
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).toHaveBeenCalled();
+    });
+
+    it('grid Escape does nothing with tooltipDialog on and keyboardNavigation off', () => {
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      component.activeTooltip = openTooltip();
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).not.toHaveBeenCalled();
+    });
+
+    it('tooltip Escape follows the same rule', () => {
+      const closeSpy = vi.spyOn(component, 'onTooltipClose');
+      component.config = makeConfig({ wcag: { gridSemantics: true, tooltipDialog: true } });
+      component.onTooltipHostEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).not.toHaveBeenCalled();
+      component.config = makeConfig({ wcag: { gridSemantics: true, keyboardNavigation: true } });
+      component.onTooltipHostEscape(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Click on a seat that is not interactive (React parity)', () => {
+    beforeEach(async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    });
+
+    it('emits tooltipRequested once and opens no tooltip', () => {
+      const spy = vi.fn();
+      component.tooltipRequested.subscribe(spy);
+      component.onSeatClick({
+        seat: makeSeat({ number: '9A', status: 'unavailable' }),
+        element: document.createElement('div'),
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0].seat.status).toBe('unavailable');
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('does nothing in hover mode (no select, no event)', () => {
+      // Force a non-touch environment: hover mode only applies there.
+      resetCachedEnvironmentInfo();
+      const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+      const touchDescriptor = Object.getOwnPropertyDescriptor(proto, 'ontouchstart');
+      if (touchDescriptor) delete proto['ontouchstart'];
+      Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 0 });
+      onTestFinished(() => {
+        if (touchDescriptor) Object.defineProperty(proto, 'ontouchstart', touchDescriptor);
+        resetCachedEnvironmentInfo();
+      });
+
+      component.config = makeConfig({ tooltipOnHover: true });
+      const requested = vi.fn();
+      const selected = vi.fn();
+      component.tooltipRequested.subscribe(requested);
+      component.seatSelected.subscribe(selected);
+      component.onSeatClick({
+        seat: makeSeat({ number: '9A', status: 'unavailable' }),
+        element: document.createElement('div'),
+      });
+      expect(requested).not.toHaveBeenCalled();
+      expect(selected).not.toHaveBeenCalled();
     });
   });
 
@@ -840,6 +1110,48 @@ describe('JetsSeatMapComponent', () => {
       });
 
       expect(mockService.compareWithDecksSeatsInfo).toHaveBeenLastCalledWith(['1A'], component.content);
+    });
+
+    it('should apply an empty availability list and emit availabilityApplied', async () => {
+      await ready();
+      const spy = vi.fn();
+      component.availabilityApplied.subscribe(spy);
+      mockService.setAvailabilityHandler.mockClear();
+
+      component.availability = [];
+      component.ngOnChanges({
+        availability: {
+          currentValue: [],
+          previousValue: [{ label: '1A', price: 10, currency: 'USD' }],
+          firstChange: false,
+          isFirstChange: () => false,
+        } as any,
+      });
+      await fixture.whenStable();
+
+      expect(mockService.setAvailabilityHandler).toHaveBeenCalledWith(expect.anything(), [], component.resolvedConfig);
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it('should keep the map as it is when availability is cleared (no reload)', async () => {
+      component.availability = [{ label: '1A', price: 10, currency: 'USD' }];
+      await ready();
+      mockService.getSeatMapData.mockClear();
+      mockService.setAvailabilityHandler.mockClear();
+
+      component.availability = undefined;
+      component.ngOnChanges({
+        availability: {
+          currentValue: undefined,
+          previousValue: [{ label: '1A', price: 10, currency: 'USD' }],
+          firstChange: false,
+          isFirstChange: () => false,
+        } as any,
+      });
+      await fixture.whenStable();
+
+      expect(mockService.getSeatMapData).not.toHaveBeenCalled();
+      expect(mockService.setAvailabilityHandler).not.toHaveBeenCalled();
     });
 
     it('should NOT emit availabilityApplied when availability is cleared', async () => {
@@ -1225,14 +1537,14 @@ describe('JetsSeatMapComponent', () => {
       expect(spy).toHaveBeenCalledWith('1A');
     });
 
-    it('should NOT re-jump when the same seatLabel is assigned twice', () => {
+    it('should jump again when a new object with the same seatLabel is passed (React parity)', () => {
       component.seatJumpTo = { seatLabel: '1A' };
       component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
 
       const spy = vi.spyOn(component as any, '_jumpToSeat').mockImplementation(() => {});
       component.seatJumpTo = { seatLabel: '1A' };
       component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, { seatLabel: '1A' }));
-      expect(spy).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledWith('1A');
     });
 
     it('should NOT jump on unrelated config-only changes', () => {
@@ -1250,17 +1562,143 @@ describe('JetsSeatMapComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('should reset tracking when seatJumpTo is cleared, allowing the same label later', () => {
-      component.seatJumpTo = { seatLabel: '1A' };
-      component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
-
+    it('should do nothing when seatJumpTo is cleared (tooltip stays)', () => {
+      const tooltip = { seat: makeSeat() } as any;
+      component.activeTooltip = tooltip;
+      const spy = vi.spyOn(component as any, '_jumpToSeat');
       component.seatJumpTo = undefined;
       component.ngOnChanges(makeSeatJumpToChange(undefined, { seatLabel: '1A' }));
+      expect(spy).not.toHaveBeenCalled();
+      expect(component.activeTooltip).toBe(tooltip);
+    });
 
-      const spy = vi.spyOn(component as any, '_jumpToSeat').mockImplementation(() => {});
-      component.seatJumpTo = { seatLabel: '1A' };
-      component.ngOnChanges(makeSeatJumpToChange({ seatLabel: '1A' }, undefined));
-      expect(spy).toHaveBeenCalledWith('1A');
+    describe('jump result (React parity)', () => {
+      let seatEl: HTMLElement;
+
+      function stubSeatElement(): void {
+        seatEl = document.createElement('div');
+        seatEl.setAttribute('data-seat-number', '1A');
+        Object.defineProperty(component, 'mapContainer', {
+          value: { nativeElement: { querySelector: (sel: string) => (sel.includes('"1A"') ? seatEl : null) } },
+          configurable: true,
+        });
+      }
+
+      function jump(seatLabel: string): void {
+        vi.useFakeTimers();
+        try {
+          component.seatJumpTo = { seatLabel };
+          component.ngOnChanges(makeSeatJumpToChange({ seatLabel }, undefined));
+          vi.advanceTimersByTime(160);
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+
+      function spies() {
+        const tooltipRequested = vi.fn();
+        const seatSelected = vi.fn();
+        const seatMouseClick = vi.fn();
+        const activeTooltipChanged = vi.fn();
+        component.tooltipRequested.subscribe(tooltipRequested);
+        component.seatSelected.subscribe(seatSelected);
+        component.seatMouseClick.subscribe(seatMouseClick);
+        component.activeTooltipChanged.subscribe(activeTooltipChanged);
+        return { tooltipRequested, seatSelected, seatMouseClick, activeTooltipChanged };
+      }
+
+      let savedDescriptor: PropertyDescriptor | undefined;
+      let hadOntouchstart = false;
+
+      beforeEach(() => {
+        // Non-touch device, so `tooltipOnHover` is active (same setup as the hover-mode click tests).
+        resetCachedEnvironmentInfo();
+        const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+        hadOntouchstart = Object.prototype.hasOwnProperty.call(proto, 'ontouchstart');
+        if (hadOntouchstart) {
+          savedDescriptor = Object.getOwnPropertyDescriptor(proto, 'ontouchstart');
+          delete proto['ontouchstart'];
+        }
+        Object.defineProperty(navigator, 'maxTouchPoints', {
+          configurable: true,
+          get: () => 0,
+        });
+        stubSeatElement();
+        // A passenger is waiting, so a select would be possible if the jump tried one.
+        mockService.getNextPassenger.mockReturnValue({ id: 'p1', passengerType: 'ADT' } as any);
+      });
+
+      afterEach(() => {
+        const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+        if (hadOntouchstart && savedDescriptor) {
+          Object.defineProperty(proto, 'ontouchstart', savedDescriptor);
+        }
+        resetCachedEnvironmentInfo();
+      });
+
+      it('opens the tooltip and emits tooltipRequested in click mode', () => {
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.tooltipRequested.mock.calls[0][0].seat.label).toBe('1A');
+        expect(s.tooltipRequested.mock.calls[0][0].element).toBe(seatEl);
+        expect(component.activeTooltip).not.toBeNull();
+        expect(s.seatSelected).not.toHaveBeenCalled();
+      });
+
+      it('opens the tooltip and does not select the seat in hover mode', () => {
+        component.config = makeConfig({ tooltipOnHover: true });
+        expect(component.hideTooltipButtons).toBe(true); // hover mode on a non-touch device
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(component.activeTooltip).not.toBeNull();
+        expect(s.seatSelected).not.toHaveBeenCalled();
+        expect(mockService.selectSeatHandler).not.toHaveBeenCalled();
+      });
+
+      it('opens the tooltip and does not emit seatMouseClick in hover mode with externalPassengerManagement', () => {
+        component.config = makeConfig({ tooltipOnHover: true, externalPassengerManagement: true });
+        expect(component.hideTooltipButtons).toBe(true);
+        const s = spies();
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.seatMouseClick).not.toHaveBeenCalled();
+      });
+
+      it('trims and upper-cases the label', () => {
+        const s = spies();
+        jump(' 1a ');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(1);
+        expect(s.tooltipRequested.mock.calls[0][0].seat.label).toBe('1A');
+      });
+
+      it('opens the tooltip again for the same seat', () => {
+        const s = spies();
+        jump('1A');
+        component.activeTooltip = null;
+        jump('1A');
+        expect(s.tooltipRequested).toHaveBeenCalledTimes(2);
+        expect(component.activeTooltip).not.toBeNull();
+      });
+
+      for (const label of ['99Z', '', '   ']) {
+        it(`closes the open tooltip when the label is not found (${JSON.stringify(label)})`, () => {
+          component.activeTooltip = { seat: makeSeat() } as any;
+          const s = spies();
+          jump(label);
+          expect(component.activeTooltip).toBeNull();
+          expect(s.activeTooltipChanged).toHaveBeenCalledWith(null);
+          expect(s.tooltipRequested).not.toHaveBeenCalled();
+        });
+      }
+
+      it('emits nothing for an unknown label when no tooltip is open', () => {
+        const s = spies();
+        jump('99Z');
+        expect(s.activeTooltipChanged).not.toHaveBeenCalled();
+        expect(s.tooltipRequested).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1295,6 +1733,120 @@ describe('JetsSeatMapComponent', () => {
       expect(component.tooltipOverride).toBeNull();
       expect(component.tooltipViewOverride).toBeNull();
       expect(component.notInitOverride).toBeNull();
+    });
+  });
+
+  describe('componentOverrides: clicks inside custom parts', () => {
+    async function load(config: IConfig) {
+      component.config = config;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await new Promise(r => setTimeout(r, 0));
+      fixture.detectChanges();
+    }
+
+    function el(selector: string): HTMLElement {
+      return fixture.nativeElement.querySelector(selector) as HTMLElement;
+    }
+
+    function openTooltip() {
+      component.onSeatClick({ seat: makeSeat(), element: el('.jets-row__seats') });
+      fixture.detectChanges();
+    }
+
+    it('passes no buttons and no dialog mode to the tooltip when buttons are hidden (hover mode)', async () => {
+      await load(makeConfig({ wcag: { tooltipDialog: true } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      vi.spyOn(component, 'hideTooltipButtons', 'get').mockReturnValue(true);
+      openTooltip();
+
+      const tooltip = el('sm-jets-tooltip .jets-tooltip');
+      expect(tooltip).toBeTruthy();
+      expect(tooltip.querySelector('.jets-tooltip--btns-block')).toBeNull();
+      expect(tooltip.getAttribute('role')).toBeNull();
+    });
+
+    it('passes buttons and dialog mode to the tooltip in click mode', async () => {
+      await load(makeConfig({ wcag: { tooltipDialog: true } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      openTooltip();
+
+      const tooltip = el('sm-jets-tooltip .jets-tooltip');
+      expect(tooltip.querySelector('.jets-tooltip--btns-block')).toBeTruthy();
+      expect(tooltip.getAttribute('role')).toBe('dialog');
+      expect(tooltip.querySelector('.jets-tooltip--close-btn')).toBeNull();
+    });
+
+    it('passes showActions false to a custom tooltip when buttons are hidden', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltip: CustomTooltipComponent } }));
+      component.availability = [{ label: '*', price: 29, currency: 'USD' }];
+      vi.spyOn(component, 'hideTooltipButtons', 'get').mockReturnValue(true);
+      openTooltip();
+
+      const custom = fixture.debugElement.query(d => d.componentInstance instanceof CustomTooltipComponent);
+      expect((custom.componentInstance as CustomTooltipComponent).showActions).toBe(false);
+    });
+
+    it('keeps the tooltip open after a real click on a custom seat', async () => {
+      await load(makeConfig({ componentOverrides: { JetsSeat: CustomSeatComponent } }));
+
+      el('.custom-seat').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('keeps the tooltip open after a click inside a custom tooltip', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltip: CustomTooltipComponent } }));
+      openTooltip();
+
+      el('.custom-tooltip').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('keeps the tooltip open after a click inside a custom tooltip view', async () => {
+      await load(makeConfig({ componentOverrides: { JetsTooltipView: CustomTooltipComponent } }));
+      openTooltip();
+
+      el('.custom-tooltip').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
+    });
+
+    it('still closes the tooltip on a click on the empty map with custom parts set', async () => {
+      await load(
+        makeConfig({ componentOverrides: { JetsSeat: CustomSeatComponent, JetsTooltip: CustomTooltipComponent } })
+      );
+      openTooltip();
+
+      el('.jets-seat-map').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('without overrides, a click in the seat row outside a seat still closes the tooltip', async () => {
+      await load(makeConfig());
+      openTooltip();
+
+      el('.jets-row__seats').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('without overrides, a click on a built-in seat keeps the tooltip open', async () => {
+      await load(makeConfig());
+      openTooltip();
+
+      el('.jets-seat--seat').click();
+      fixture.detectChanges();
+
+      expect(component.activeTooltip).toBeTruthy();
     });
   });
 
@@ -1534,10 +2086,9 @@ describe('JetsSeatMapComponent', () => {
       expect(payload.availabilityData).not.toEqual(component.availability);
     });
 
-    it('should emit heightInPx/widthInPx as native (rendered = value × scaleFactor)', async () => {
+    it('should measure heightInPx/widthInPx on screen when the API data has no offsets', async () => {
       // jsdom's getBoundingClientRect returns zeros; stub it to a known rendered size
-      // so we can assert the inverse-scale calculation. The contract says:
-      //   heightInPx × scaleFactor === rendered pixels
+      // so we can assert the inverse-scale calculation.
       const fakeRect: DOMRect = {
         width: 200,
         height: 1000,
@@ -1574,15 +2125,9 @@ describe('JetsSeatMapComponent', () => {
     });
 
     it('should emit seatMapInited with error payload when load fails (React parity)', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 400,
-        error: {
-          statusCode: 400,
-          message: 'arrival must be shorter than or equal to 3 characters',
-          error: 'Bad Request',
-        },
-        message: 'Http failure response',
-      });
+      mockService.getSeatMapData.mockRejectedValue(
+        new Error('postData: 400 - arrival must be shorter than or equal to 3 characters')
+      );
       const spy = vi.fn();
       component.seatMapInited.subscribe(spy);
 
@@ -1605,8 +2150,8 @@ describe('JetsSeatMapComponent', () => {
       expect('plane' in payload).toBe(false);
     });
 
-    it('should fall back to err.message when API body has no message', async () => {
-      mockService.getSeatMapData.mockRejectedValue({ status: 500, message: 'oops' });
+    it('should pass the login error text as is (React parity)', async () => {
+      mockService.getSeatMapData.mockRejectedValue(new Error('Unable to authenticate'));
       const spy = vi.fn();
       component.seatMapInited.subscribe(spy);
 
@@ -1616,14 +2161,13 @@ describe('JetsSeatMapComponent', () => {
       await new Promise(r => setTimeout(r, 0));
 
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0][0].error).toBe('postData: 500 - oops');
+      expect(spy.mock.calls[0][0].error).toBe('Unable to authenticate');
     });
 
     it('should still emit loadError on API failure (backwards compatibility)', async () => {
-      mockService.getSeatMapData.mockRejectedValue({
-        status: 400,
-        error: { message: 'arrival must be shorter than or equal to 3 characters' },
-      });
+      mockService.getSeatMapData.mockRejectedValue(
+        new Error('postData: 400 - arrival must be shorter than or equal to 3 characters')
+      );
       const spy = vi.fn();
       component.loadError.subscribe(spy);
 
@@ -1647,8 +2191,8 @@ describe('JetsSeatMapComponent', () => {
       await new Promise(r => setTimeout(r, 0));
 
       expect(spy).toHaveBeenCalledTimes(1);
-      // No status → '?'; falls back to err.message
-      expect(spy.mock.calls[0][0].error).toBe('postData: ? - boom');
+      // React parity: plain err.message, no `postData: ? -` prefix
+      expect(spy.mock.calls[0][0].error).toBe('boom');
     });
 
     it('should propagate DOM event in tooltipRequested payload', async () => {
@@ -1882,130 +2426,95 @@ describe('JetsSeatMapComponent', () => {
       expect(activeChangedSpy).not.toHaveBeenCalled();
     });
 
-    it('opens/closes tooltip on hover when tooltipOnHover=true and non-touch', async () => {
-      vi.useFakeTimers();
+    function tooltipEl(): HTMLElement {
+      const host = document.createElement('sm-jets-tooltip');
+      const inner = document.createElement('div');
+      host.appendChild(inner);
+      return inner;
+    }
+
+    it('opens on hover and closes at once on leave, like React (non-touch)', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
 
       const tooltipSpy = vi.fn();
       component.tooltipRequested.subscribe(tooltipSpy);
-
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
       expect(tooltipSpy).toHaveBeenCalledTimes(1);
       expect(component.activeTooltip).toBeTruthy();
 
+      const leaveSpy = vi.fn();
       const closedSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
       component.activeTooltipChanged.subscribe(closedSpy);
       component.onSeatMouseLeave({
         seat: makeSeat(),
         element: document.createElement('div'),
+        event: new MouseEvent('mouseleave', { relatedTarget: document.body }),
       });
-      // SC 1.4.13: close is deferred so the cursor can land on the tooltip.
-      expect(component.activeTooltip).toBeTruthy();
-      vi.advanceTimersByTime(300);
+
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
       expect(component.activeTooltip).toBeNull();
       expect(closedSpy).toHaveBeenCalledWith(null);
-      vi.useRealTimers();
     });
 
-    it('hoverable: mouseenter on tooltip cancels pending close', async () => {
-      vi.useFakeTimers();
+    it('keeps the tooltip open and emits no seatMouseLeave when the pointer moves into the tooltip', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      expect(component.activeTooltip).toBeTruthy();
-
+      const leaveSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
       component.onSeatMouseLeave({
         seat: makeSeat(),
         element: document.createElement('div'),
+        event: new MouseEvent('mouseleave', { relatedTarget: tooltipEl() }),
       });
-      // Cursor lands on the tooltip before the close timer fires.
-      component.onTooltipMouseEnter();
-      vi.advanceTimersByTime(200);
+
+      expect(leaveSpy).not.toHaveBeenCalled();
       expect(component.activeTooltip).toBeTruthy();
-      vi.useRealTimers();
     });
 
-    it('hoverable: mouseleave on tooltip re-arms the deferred close', async () => {
-      vi.useFakeTimers();
+    it('closes at once with no seatMouseLeave when the pointer leaves the tooltip', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      component.onSeatMouseEnter({ seat: makeSeat(), element: document.createElement('div') });
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onTooltipMouseEnter();
-      expect(component.activeTooltip).toBeTruthy();
+      const leaveSpy = vi.fn();
+      component.seatMouseLeave.subscribe(leaveSpy);
+      component.onTooltipMouseLeave();
+
+      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(component.activeTooltip).toBeNull();
+    });
+
+    it('tooltip mouseleave does nothing in click mode', async () => {
+      applyTouchEnv(false);
+      component.config = makeConfig({ tooltipOnHover: false });
+      await ready();
+      component.onSeatClick({ seat: makeSeat(), element: document.createElement('div') });
 
       component.onTooltipMouseLeave();
       expect(component.activeTooltip).toBeTruthy();
-      vi.advanceTimersByTime(300);
-      expect(component.activeTooltip).toBeNull();
-      vi.useRealTimers();
     });
 
-    it('hoverable: re-entering a seat aborts a pending close', async () => {
-      vi.useFakeTimers();
+    it('hides tooltip buttons only in hover mode on a non-touch device', async () => {
       applyTouchEnv(false);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
+      expect(component.hideTooltipButtons).toBe(true);
 
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      // Bounce back onto the seat — the pending close must be cancelled,
-      // otherwise the new tooltip would be torn down immediately.
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      vi.advanceTimersByTime(200);
-      expect(component.activeTooltip).toBeTruthy();
-      vi.useRealTimers();
-    });
+      component.config = makeConfig({ tooltipOnHover: false });
+      await ready();
+      expect(component.hideTooltipButtons).toBe(false);
 
-    it('hoverable: ngOnDestroy clears the pending close timer', async () => {
-      vi.useFakeTimers();
-      applyTouchEnv(false);
+      applyTouchEnv(true);
       component.config = makeConfig({ tooltipOnHover: true });
       await ready();
-
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      component.onSeatMouseLeave({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      const changedSpy = vi.fn();
-      component.activeTooltipChanged.subscribe(changedSpy);
-      component.ngOnDestroy();
-      vi.advanceTimersByTime(200);
-      // No stray activeTooltipChanged(null) emit after teardown.
-      expect(changedSpy).not.toHaveBeenCalled();
-      vi.useRealTimers();
+      expect(component.hideTooltipButtons).toBe(false);
     });
 
     it('tooltipOnHover=false on touch device — click still opens, hover does not', async () => {
@@ -2140,7 +2649,7 @@ describe('JetsSeatMapComponent', () => {
         vi.useRealTimers();
       }
 
-      expect(announceSpy).toHaveBeenCalledWith('Move to seat 1A', 'polite');
+      expect(announceSpy).toHaveBeenCalledWith('Moved to seat 1A', 'polite');
     });
 
     it('announces "not found" when the seat label has no match', () => {
@@ -2215,7 +2724,35 @@ describe('JetsSeatMapComponent', () => {
       expect(component.focusedCell).toMatchObject({ rowIdx: 1, colIdx: 2 });
     });
 
-    it('Escape with an open tooltip closes it (does not move focus)', () => {
+    it('moves focus without a scroll jump and scrolls the cell into view minimally', () => {
+      const cell = document.createElement('button');
+      const focusSpy = vi.spyOn(cell, 'focus');
+      const scrollSpy = vi.fn();
+      (cell as any).scrollIntoView = scrollSpy;
+      Object.defineProperty(component, 'mapContainer', {
+        value: { nativeElement: { querySelector: () => cell, querySelectorAll: () => [] } },
+        configurable: true,
+      });
+      component.onGridKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    });
+
+    it('a deck switch re-seeds the roving tabindex but does not move focus', () => {
+      const focusCellSpy = vi.spyOn(component as any, '_focusCell');
+      const rovingSpy = vi.spyOn(component as any, '_applyRovingTabindex');
+      vi.useFakeTimers();
+      try {
+        component.onDeckSelect(0);
+        vi.advanceTimersByTime(10);
+        expect(rovingSpy).toHaveBeenCalled();
+        expect(focusCellSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('Escape with an open tooltip closes it', () => {
       component.activeTooltip = { seat: makeSeat(), top: 0, left: 0, nextPassenger: null, lang: 'EN' } as any;
       const closeSpy = vi.spyOn(component, 'onTooltipClose');
       component.onGridKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -2323,7 +2860,7 @@ describe('JetsSeatMapComponent', () => {
       return { target: el } as unknown as FocusEvent;
     }
 
-    it('onGridFocusin opens the tooltip when tooltipOnHover=true and the cell is an available seat', () => {
+    it('onGridFocusin does NOT open the tooltip even with tooltipOnHover=true (React parity)', () => {
       component.config = makeConfig({
         tooltipOnHover: true,
         wcag: { gridSemantics: true, keyboardNavigation: true, tooltipDialog: true },
@@ -2333,8 +2870,8 @@ describe('JetsSeatMapComponent', () => {
 
       component.onGridFocusin(makeGridcellFocusEvent(1, 1));
 
-      expect(component.activeTooltip).toBeTruthy();
-      expect(tooltipSpy).toHaveBeenCalledTimes(1);
+      expect(component.activeTooltip).toBeNull();
+      expect(tooltipSpy).not.toHaveBeenCalled();
     });
 
     it('onGridFocusin does NOT open the tooltip when tooltipOnHover is off', () => {
@@ -2346,98 +2883,6 @@ describe('JetsSeatMapComponent', () => {
 
       expect(component.activeTooltip).toBeNull();
       expect(tooltipSpy).not.toHaveBeenCalled();
-    });
-
-    it('onSeatMouseLeave defers the close (SC 1.4.13 hoverable)', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-      expect(component.activeTooltip).toBeTruthy();
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        // Tooltip must still be open immediately after mouseleave.
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(299);
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(2);
-        expect(component.activeTooltip).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('onTooltipMouseEnter cancels a pending close timer', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        // Cursor moves into the tooltip — cancel the pending close.
-        component.onTooltipMouseEnter();
-        vi.advanceTimersByTime(500);
-        // Tooltip should still be open because the timer was cancelled.
-        expect(component.activeTooltip).toBeTruthy();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('onTooltipMouseLeave re-schedules the deferred close', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        // Simulate cursor entering and then leaving the tooltip body.
-        component.onTooltipMouseEnter();
-        component.onTooltipMouseLeave();
-        expect(component.activeTooltip).toBeTruthy();
-        vi.advanceTimersByTime(301);
-        expect(component.activeTooltip).toBeNull();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('ngOnDestroy clears a pending hover-close timer', () => {
-      component.config = makeConfig({ tooltipOnHover: true });
-      component.onSeatMouseEnter({
-        seat: makeSeat(),
-        element: document.createElement('div'),
-      });
-
-      vi.useFakeTimers();
-      try {
-        component.onSeatMouseLeave({
-          seat: makeSeat(),
-          element: document.createElement('div'),
-        });
-        const closedSpy = vi.fn();
-        component.activeTooltipChanged.subscribe(closedSpy);
-        component.ngOnDestroy();
-        vi.advanceTimersByTime(500);
-        // The timer must have been cleared — no stray emit after destroy.
-        expect(closedSpy).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
     });
   });
 });

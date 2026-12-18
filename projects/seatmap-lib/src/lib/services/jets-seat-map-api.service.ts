@@ -1,9 +1,53 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { IApiFlightRequest, IApiSeatmapResponse, IConfig } from '../types';
-import { DEFAULT_AUTHORIZATION_SCHEME, SEAT_SIZE_BY_TYPE } from '../constants';
+import {
+  DEFAULT_AUTHORIZATION_SCHEME,
+  DEFAULT_LANG,
+  DEFAULT_SUPPORTED_FEATURES,
+  SEAT_SIZE_BY_TYPE,
+} from '../constants';
+import { SUPPORTED_BULKS_COUNT } from './bulk-template.service';
 import { SeatmapAuthService } from './seatmap-auth.service';
+
+/** Languages the API has texts for (same list as the React lib, api.js). */
+const API_SUPPORTED_LANGUAGES = [
+  'AR',
+  'BG',
+  'CN',
+  'CS',
+  'DA',
+  'DE',
+  'EN',
+  'EL',
+  'ES',
+  'ET',
+  'FR',
+  'HE',
+  'HU',
+  'ID',
+  'IT',
+  'JA',
+  'IW',
+  'KO',
+  'LT',
+  'LV',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'RU',
+  'TR',
+  'UK',
+  'SV',
+  'VI',
+  'PT-BR',
+  'FR-CA',
+];
+
+const CABIN_CLASSES = ['F', 'B', 'P', 'E'];
 
 @Injectable({ providedIn: 'root' })
 export class JetsSeatMapApiService {
@@ -14,36 +58,51 @@ export class JetsSeatMapApiService {
 
   async getSeatmapData(flightData: IApiFlightRequest, config: IConfig): Promise<IApiSeatmapResponse> {
     const resolvedKey = typeof config.apiKey === 'function' ? config.apiKey() : config.apiKey;
-    const token = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey);
     const scheme = config.apiAuthorizationScheme ?? DEFAULT_AUTHORIZATION_SCHEME;
+    const token = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey, scheme);
     const headers = new HttpHeaders({
       'Content-Type': 'application/json',
       Authorization: `${scheme} ${token}`,
     });
 
-    // API expects { flight: {...}, lang, units, supportedSeatTypesCount, metadata? } — React parity (api.js:64)
+    // API expects { flight: {...}, lang, units, capabilities, metadata? } - React parity (api.js)
     const { lang, units, ...flightFields } = flightData;
-    const supportedSeatTypesCount = SEAT_SIZE_BY_TYPE.length - 1; // Exclude zero index
+    const language = lang?.toUpperCase() ?? DEFAULT_LANG;
+    // What this lib can draw: the API replaces or leaves out anything newer.
+    const capabilities = {
+      supportedSeatTypesCount: SEAT_SIZE_BY_TYPE.length - 1, // Exclude zero index
+      supportedBulksCount: SUPPORTED_BULKS_COUNT,
+      supportedFeatures: DEFAULT_SUPPORTED_FEATURES,
+    };
     const body: Record<string, unknown> = {
       flight: this._cleanObject(flightFields),
-      lang,
+      lang: API_SUPPORTED_LANGUAGES.includes(language) ? language : DEFAULT_LANG,
       units,
-      supportedSeatTypesCount,
+      capabilities,
       ...(config.apiMetadata ? { metadata: config.apiMetadata } : {}),
     };
 
     try {
-      return await this._postSeatmap(config.apiUrl, body, headers, flightData.id);
-    } catch (err: any) {
-      if (err?.status === 401) {
-        console.warn('[SeatmapAPI] 401 — clearing cached token and retrying');
-        this.authService.clearToken(config.apiUrl, config.apiAppId);
-        const newToken = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey);
-        const retryHeaders = new HttpHeaders({
-          'Content-Type': 'application/json',
-          Authorization: `${scheme} ${newToken}`,
-        });
-        return await this._postSeatmap(config.apiUrl, body, retryHeaders, flightData.id);
+      try {
+        return await this._postSeatmap(config.apiUrl, body, headers, flightData.id);
+      } catch (err: any) {
+        if (err?.status === 401) {
+          console.warn('[SeatmapAPI] 401 — clearing cached token and retrying');
+          this.authService.clearToken(config.apiUrl, config.apiAppId);
+          const newToken = await this.authService.getToken(config.apiUrl, config.apiAppId, resolvedKey, scheme);
+          const retryHeaders = new HttpHeaders({
+            'Content-Type': 'application/json',
+            Authorization: `${scheme} ${newToken}`,
+          });
+          return await this._postSeatmap(config.apiUrl, body, retryHeaders, flightData.id);
+        }
+        throw err;
+      }
+    } catch (err) {
+      // Same text as the React lib: `postData: <status> - <API message>`.
+      // No API message (no answer, non-JSON body): the HTTP client text instead.
+      if (err instanceof HttpErrorResponse) {
+        throw new Error(`postData: ${err.status} - ${err.error?.message ?? err.message}`);
       }
       throw err;
     }
@@ -76,17 +135,31 @@ export class JetsSeatMapApiService {
         }
       }
 
-      // API returns array: first element has seatDetails/decks, remaining have per-cabin-class data
-      // (entertainment, wifi, power, cabin measurements keyed by id suffix like ":F", ":B", ":E", ":P")
-      response = rawResponse.find(r => r.seatDetails?.decks?.length || r.decks?.length) ?? rawResponse[0];
+      // API returns array: the element with the flight id has seatDetails/decks (React parity), remaining have
+      // per-cabin-class data (entertainment, wifi, power, cabin measurements keyed by id suffix like ":F", ":B",
+      // ":E", ":P"). No such element with decks: the first element with decks.
+      const withDecks = rawResponse.filter(r => r.seatDetails?.decks?.length || r.decks?.length);
+      response = withDecks.find(r => (r as { id?: string }).id === flightId) ?? withDecks[0] ?? rawResponse[0];
 
       const cabinsByClass: Record<string, any> = {};
+      const amenitiesByClass: NonNullable<IApiSeatmapResponse['amenitiesByClass']> = {};
+
+      // React parity (api.js): a request for one class has the data of that class in the flight item itself.
+      const { cabinClass } = body['flight'] as IApiFlightRequest;
+      if (response && cabinClass && CABIN_CLASSES.includes(cabinClass)) {
+        const { entertainment, power, wifi } = response;
+        amenitiesByClass[cabinClass] = { entertainment, power, wifi };
+      }
+
       for (const item of rawResponse) {
         if (item === response) continue;
         const id = (item as any).id as string | undefined;
         if (!id) continue;
         const classCode = id.split(':').pop()?.toUpperCase();
         if (!classCode || classCode === id.toUpperCase()) continue;
+
+        const { entertainment, power, wifi } = item;
+        amenitiesByClass[classCode] = { entertainment, power, wifi };
 
         // Merge flight-level amenities: prefer the first per-class entry where `exists` is
         // truthy, since some classes carry placeholder `{exists: null}` (e.g. First class
@@ -107,6 +180,8 @@ export class JetsSeatMapApiService {
       if (Object.keys(cabinsByClass).length > 0) {
         response.cabinsByClass = cabinsByClass;
       }
+
+      if (response) response.amenitiesByClass = amenitiesByClass;
 
       // Extract media from any element in the array
       for (const item of rawResponse) {
@@ -129,6 +204,11 @@ export class JetsSeatMapApiService {
       }
     } else {
       response = rawResponse;
+    }
+
+    // React parity (SeatMap/api.js): no seat details for the flight is an error, not an empty map.
+    if (!response?.seatDetails && !response?.decks) {
+      throw new Error(`data is not found for the flight: ${flightId}`);
     }
 
     return response;

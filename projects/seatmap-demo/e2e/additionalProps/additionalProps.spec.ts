@@ -14,7 +14,7 @@ import { applyConfigAndReady, clickButton, selectSeat } from '../helpers/demo';
  *
  *  1. Both rows appear in the rendered tooltip alongside the API amenities.
  *  2. The `tooltipRequested.seat.additionalProps` payload carries them with
- *     the prepared `ISeatFeature` shape (`title === ''`, non-empty `uniqId`,
+ *     the prepared `ISeatFeature` shape (`title === null`, non-empty `uniqId`,
  *     resolved SVG `icon`).
  *  3. A parity-proof screenshot of the tooltip lands in `screenshots/`.
  */
@@ -85,10 +85,8 @@ test.describe('availability.additionalProps render parity', () => {
     expect(seat.additionalProps).toBeDefined();
     expect(seat.additionalProps!.length).toBe(2);
     for (const ap of seat.additionalProps!) {
-      // Integrator-defined rows carry an empty title (not null) — keeps the
-      // tooltip's negative-amenity styling off and round-trips through
-      // `_prepareSeatForEmit`'s `normalizeFeature` as a no-op.
-      expect(ap.title).toBe('');
+      // React parity: integrator-defined rows have `title: null`, the text is in `value`.
+      expect(ap.title).toBeNull();
       expect(typeof ap.uniqId).toBe('string');
       expect(ap.uniqId!.length).toBeGreaterThan(0);
       expect(typeof ap.icon).toBe('string');

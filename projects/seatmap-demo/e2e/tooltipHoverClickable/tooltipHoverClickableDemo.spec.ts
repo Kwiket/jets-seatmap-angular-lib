@@ -1,8 +1,8 @@
 /**
- * Slow, human-paced demonstration of rule #2 (builtInTooltip=true +
- * tooltipOnHover=true). Mouse movements use many steps so the recorded
- * video actually shows the cursor travelling from the seat to the tooltip
- * Cancel button instead of teleporting between targets.
+ * Slow, human-paced demonstration of builtInTooltip=true +
+ * tooltipOnHover=true. Mouse movements use many steps so the recorded
+ * video actually shows the cursor travelling onto the seat and away from
+ * it instead of teleporting between targets.
  *
  * This spec exists for the recorded video only — fast assertions live in
  * `tooltipHoverClickable.spec.ts`.
@@ -78,7 +78,7 @@ async function slowMoveTo(
   await page.mouse.move(cx, cy, { steps });
 }
 
-test('demo: hover → walk to tooltip → click Cancel', async ({ page }) => {
+test('demo: hover a seat -> tooltip without buttons -> walk away -> tooltip closes', async ({ page }) => {
   await page.addInitScript(FAKE_CURSOR_INIT);
   await page.goto('/');
   await applyConfigAndReady(page, {
@@ -100,33 +100,17 @@ test('demo: hover → walk to tooltip → click Cancel', async ({ page }) => {
   await seat.waitFor({ state: 'visible', timeout: 25_000 });
   await seat.scrollIntoViewIfNeeded();
 
-  // Walk onto the seat — tooltip should appear. Modest step count so the
-  // cursor visibly travels but doesn't dawdle long enough for the
-  // hoverable-grace timer to mis-fire while still over the seat.
+  // Walk onto the seat - tooltip should appear, without buttons.
   await slowMoveTo(page, seat, 25);
   await pause(page, 800);
 
   const tooltip = page.locator('.jets-tooltip');
   await expect(tooltip).toBeVisible({ timeout: 5_000 });
+  await expect(tooltip.locator('button')).toHaveCount(0);
   await pause(page, 600);
 
-  // Walk from seat → Cancel button inside the tooltip. Steps tuned so the
-  // 12 px gap traverse fits inside the HOVER_CLOSE_DELAY_MS window
-  // (mirrors a normal human cursor speed of ~500 px/s).
-  const cancelBtn = page.locator('.jets-cancel-btn');
-  await expect(cancelBtn).toBeVisible({ timeout: 5_000 });
-  await slowMoveTo(page, cancelBtn, 15);
-  await pause(page, 1000);
-
-  // Tooltip is still alive and the button is still under the cursor.
-  await expect(tooltip).toBeVisible();
-  await expect(cancelBtn).toBeVisible();
-
-  // Click — proves the click event actually dispatches against the live
-  // button, not against an already-removed DOM node.
-  await page.mouse.down();
-  await page.mouse.up();
-  await pause(page, 800);
+  // Walk away from the seat (not into the tooltip) - it closes at once.
+  await page.mouse.move(20, 20, { steps: 15 });
   await expect(tooltip).toBeHidden({ timeout: 5_000 });
   await pause(page, 600);
 });

@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
+  IApiSeatmapResponse,
   IAvailableSeatsData,
   IConfig,
   IDeckData,
@@ -12,7 +13,7 @@ import {
   ITooltipData,
   TSeatAvailability,
 } from '../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
+import { DEFAULT_COLOR_THEME, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP } from '../constants';
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { JetsSeatMapPreparerService } from './jets-seat-map-preparer.service';
 import { getAvailableCabins, filterDeckByCabin } from '../utils/cabin-utils';
@@ -26,17 +27,84 @@ import { getAvailableCabins, filterDeckByCabin } from '../utils/cabin-utils';
  * strip the same way so integrators see `{ seatLabel }` instead of
  * `{ seatLabel, price: undefined, ... }`.
  */
-function buildPassengerSeat(seat: ISeatData): IPassenger['seat'] {
-  const seatLabel = seat.number as string;
-  const numericPrice = typeof seat.price === 'number' ? seat.price : undefined;
-  const currency = seat.currency;
-  const price = numericPrice != null ? `${currency ?? ''}${currency ? ' ' : ''}${numericPrice}` : undefined;
+/**
+ * React parity (data-helper.js `validateColor`): only a valid CSS colour is
+ * used. Without the CSS API (e.g. server rendering) any non-empty string passes.
+ */
+function isValidColor(value: string | undefined): value is string {
+  if (!value) return false;
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return true;
+  return CSS.supports('color', value);
+}
 
-  const payload: NonNullable<IPassenger['seat']> = { seatLabel };
-  if (price !== undefined) payload.price = price;
+function buildPassengerSeat(seat: ISeatData, currencySign?: string): IPassenger['seat'] {
+  const { price, currency, priceValue } = getEventPrice(seat, currencySign);
+
+  const payload: NonNullable<IPassenger['seat']> = { seatLabel: seat.number as string };
+  if (price != null) payload.price = price;
   if (currency !== undefined) payload.currency = currency;
-  if (numericPrice !== undefined) payload.priceValue = numericPrice;
+  if (priceValue !== undefined) payload.priceValue = priceValue;
   return payload;
+}
+
+/**
+ * Price fields of the seat events, like React (service.js `setAvailabilityHandler`):
+ * `config.currencySign` wins over the currency of the seat, a listed seat without a
+ * price has price 0, an unavailable seat has `price: null`. Without `availability`
+ * (no `priceValue` on the seat) only the data of the seat itself is sent. The price
+ * text is left out when the currency is unknown (React sends "undefined 0").
+ */
+export function getEventPrice(
+  seat: ISeatData,
+  currencySign?: string
+): { price?: string | null; priceValue?: number; currency?: string } {
+  const hasAvailability = seat.priceValue !== undefined;
+  const ownPrice = typeof seat.price === 'number' ? seat.price : undefined;
+  const priceValue = ownPrice ?? seat.priceValue;
+  const currency = (hasAvailability && currencySign) || seat.currency;
+
+  if (hasAvailability && seat.status === ENTITY_STATUS_MAP.unavailable) return { price: null, priceValue, currency };
+  if (currency && priceValue !== undefined) return { price: `${currency} ${priceValue}`, priceValue, currency };
+  return { price: ownPrice === undefined ? undefined : String(ownPrice), priceValue, currency };
+}
+
+/**
+ * React parity (service.js:209-226): badge letters. No label -> `P{n}`; one
+ * word -> first 2 letters upper-cased ("John" -> "JO"); 2+ words -> first
+ * letters of the first 2 words, case kept ("John Snow" -> "JS").
+ */
+function getPassengerAbbr(label: string | undefined, index: number): string {
+  if (!label) return `P${index}`;
+  const words = label.split(' ');
+  return words.length > 1
+    ? words
+        .slice(0, 2)
+        .map(w => w[0] ?? '')
+        .join('')
+    : label.substring(0, 2).toUpperCase();
+}
+
+/**
+ * React parity (service.js:152-153): a passenger whose seat is unavailable
+ * loses that seat (`seat: null`, as on unselect). React changes the passenger in
+ * place; here it is copied, inputs stay untouched.
+ */
+export function clearPassengerSeatsOnUnavailable(content: IDeckData[], passengers: IPassenger[]): IPassenger[] {
+  const unavailable = new Set<string>();
+  for (const deck of content) {
+    for (const row of deck.rows) {
+      for (const seat of row.seats) {
+        if (seat.type === ENTITY_TYPE_MAP.seat && seat.number && seat.status === ENTITY_STATUS_MAP.unavailable) {
+          unavailable.add(seat.number.toUpperCase());
+        }
+      }
+    }
+  }
+
+  return passengers.map(p => {
+    if (!p.seat?.seatLabel || !unavailable.has(p.seat.seatLabel.toUpperCase())) return p;
+    return { ...p, seat: null };
+  });
 }
 
 @Injectable({ providedIn: 'root' })
@@ -57,26 +125,35 @@ export class JetsSeatMapService {
     availableCabins: { code: string; title: string }[];
     availabilityData?: IAvailableSeatsData;
     plane?: IPlaneData | null;
+    apiResponse?: IApiSeatmapResponse;
   }> {
     const apiResponse = await this.apiService.getSeatmapData(
       {
-        id: flight.id,
-        airlineCode: flight.airlineCode,
-        flightNo: flight.flightNo,
-        departureDate: flight.departureDate,
-        departure: flight.departure,
-        arrival: flight.arrival,
-        cabinClass: flight.cabinClass,
-        passengerType: flight.passengerType,
-        planeCode: flight.planeCode,
-        startRow: flight.startRow,
-        endRow: flight.endRow,
+        // React parity (api.js): all host fields go to the API.
+        ...flight,
         lang: config.lang,
         units: config.units,
       },
       config
     );
 
+    return {
+      ...this.prepareSeatMapData(apiResponse, flight, availability, passengers, config),
+      media: apiResponse.media,
+      availabilityData: apiResponse.availabilityData,
+      plane: apiResponse.plane,
+      apiResponse,
+    };
+  }
+
+  /** Builds the content from an API answer, without a request. The answer is not changed. */
+  prepareSeatMapData(
+    apiResponse: IApiSeatmapResponse,
+    flight: IFlight,
+    availability: TSeatAvailability | undefined,
+    passengers: IPassenger[] | undefined,
+    config: IConfig
+  ): { content: IDeckData[]; availableCabins: { code: string; title: string }[] } {
     let content = this.preparer.prepareContent(apiResponse, config);
 
     // Compute available cabins from full (unfiltered) content
@@ -87,8 +164,8 @@ export class JetsSeatMapService {
       content = content.map(deck => filterDeckByCabin(deck, flight.cabinClass));
     }
 
-    if (availability?.length) {
-      content = this.setAvailabilityHandler(content, availability);
+    if (availability) {
+      content = this.setAvailabilityHandler(content, availability, config);
     }
 
     if (passengers?.length) {
@@ -96,17 +173,27 @@ export class JetsSeatMapService {
       content = this.setPassengersHandler(content, withAbbr);
     }
 
-    return {
-      content,
-      media: apiResponse.media,
-      availableCabins,
-      availabilityData: apiResponse.availabilityData,
-      plane: apiResponse.plane,
-    };
+    return { content, availableCabins };
   }
 
-  setAvailabilityHandler(content: IDeckData[], availability: TSeatAvailability): IDeckData[] {
-    if (!availability?.length) return content;
+  /**
+   * React parity (service.js:80-131). `config` is optional: it gives
+   * `currencySign` and the unavailable-seat colour; without it the defaults
+   * apply. Label match stays case-insensitive.
+   *   - `null` / `undefined`: content unchanged; `[]`: every seat unavailable.
+   *   - Price, currency and colour fall back to the `*` entry per field.
+   *   - Entry `price: 0` stays 0 (free); React's `||` would take the `*` price.
+   *   - The price is dropped when there is no price or no currency at all,
+   *     so it never shows as "undefined 50" or "50".
+   *   - An invalid colour is ignored: the seat keeps its own colour. A seat
+   *     matched only by a `*` without colour keeps its own colour too.
+   */
+  setAvailabilityHandler(
+    content: IDeckData[],
+    availability: TSeatAvailability | null | undefined,
+    config?: IConfig
+  ): IDeckData[] {
+    if (!availability) return content;
 
     const availMap = new Map<string, (typeof availability)[0]>();
     let wildcard: (typeof availability)[0] | undefined;
@@ -118,6 +205,11 @@ export class JetsSeatMapService {
         availMap.set(a.label.toUpperCase(), a);
       }
     }
+
+    const currencySign = config?.currencySign;
+    const theme = config?.colorTheme ?? {};
+    const unavailableColor =
+      theme.notAvailableSeatsColor || theme.seatUnavailableColor || DEFAULT_COLOR_THEME.seatUnavailableColor;
 
     return content.map(deck => ({
       ...deck,
@@ -131,7 +223,17 @@ export class JetsSeatMapService {
           const source = entry ?? wildcard;
 
           if (!source) {
-            return { ...seat, status: ENTITY_STATUS_MAP.unavailable };
+            return {
+              ...seat,
+              status: ENTITY_STATUS_MAP.unavailable,
+              color: unavailableColor,
+              price: undefined,
+              priceValue: 0,
+              currency: undefined,
+              passenger: null,
+              passengerTypes: ['ADT', 'CHD', 'INF'],
+              additionalProps: undefined,
+            };
           }
 
           // React parity (service.js:104-119) — entry and wildcard contribute
@@ -142,25 +244,27 @@ export class JetsSeatMapService {
             ? this.preparer.prepareSeatAdditionalProps(mergedAdditional)
             : undefined;
 
+          const currency = entry?.currency ?? wildcard?.currency;
+          const hasCurrency = !!(currencySign || currency);
+          const price = entry?.price ?? wildcard?.price;
+          const color = entry?.color || wildcard?.color;
+
+          // React parity (service.js:97, 113-118): a selected seat stays
+          // selected when its own entry is listed; a `*`-only match frees it.
+          // The component re-applies passengers right after.
+          const keepSelected = !!entry && seat.status === ENTITY_STATUS_MAP.selected;
+
           return {
             ...seat,
-            status: ENTITY_STATUS_MAP.available,
-            price: source.price,
-            currency: source.currency,
+            status: keepSelected ? ENTITY_STATUS_MAP.selected : ENTITY_STATUS_MAP.available,
+            price: hasCurrency ? price : undefined,
+            priceValue: price ?? 0,
+            currency,
             additionalProps,
-            // Availability colour wins when set; otherwise preserve the seat's
-            // existing colour (e.g. score-based tint) instead of clobbering it
-            // to undefined. The earlier `color: source.color` lost the
-            // pre-computed colour whenever the availability entry omitted one,
-            // which both broke the integrator contract (`color: string`) and
-            // forced the renderer back to the theme default.
-            //
-            // React parity (service.js:108) — availability `color` overrides
-            // the prepared score/API colour, but when the availability entry
-            // doesn't carry a colour (e.g. a `{ label: '*', price }` wildcard)
-            // we fall back to the seat's originalColor so customSeatColorRanges
-            // and per-seat API colours survive the availability merge.
-            color: source.color ?? seat.originalColor ?? seat.color,
+            passenger: entry ? seat.passenger : null,
+            // When no valid availability colour is set, keep the seat's own
+            // colour (e.g. score-based tint or per-seat API colour).
+            color: isValidColor(color) ? color : (seat.originalColor ?? seat.color),
             // React parity (service.js:100-103) — each availability pass
             // replaces the seat's whitelist outright: entry first, wildcard
             // second, then the `['ADT','CHD','INF']` default. The earlier
@@ -177,11 +281,16 @@ export class JetsSeatMapService {
     }));
   }
 
+  /**
+   * React parity (service.js:140-167): a listed seat that is available or
+   * selected becomes selected; an unavailable one is left as it is (the
+   * passenger loses that seat in the component); a selected seat nobody
+   * holds any more becomes available. An empty list frees every selected
+   * seat. Label match stays case-insensitive.
+   */
   setPassengersHandler(content: IDeckData[], passengers: IPassenger[]): IDeckData[] {
-    if (!passengers?.length) return content;
-
     const passengerMap = new Map<string, IPassenger>();
-    for (const p of passengers) {
+    for (const p of passengers ?? []) {
       if (p.seat?.seatLabel) {
         passengerMap.set(p.seat.seatLabel.toUpperCase(), p);
       }
@@ -195,7 +304,11 @@ export class JetsSeatMapService {
           if (seat.type !== ENTITY_TYPE_MAP.seat || !seat.number) return seat;
 
           const passenger = passengerMap.get(seat.number.toUpperCase());
-          if (!passenger) return seat;
+          if (!passenger) {
+            if (seat.status !== ENTITY_STATUS_MAP.selected) return seat;
+            return { ...seat, status: ENTITY_STATUS_MAP.available, passenger: null };
+          }
+          if (seat.status === ENTITY_STATUS_MAP.unavailable) return seat;
 
           return { ...seat, status: ENTITY_STATUS_MAP.selected, passenger };
         }),
@@ -206,7 +319,8 @@ export class JetsSeatMapService {
   selectSeatHandler(
     content: IDeckData[],
     seat: ISeatData,
-    passengers: IPassenger[]
+    passengers: IPassenger[],
+    currencySign?: string
   ): { data: IDeckData[]; passengers: IPassenger[] } {
     const nextPassenger = this.getNextPassenger(passengers);
     if (!nextPassenger || !seat.number) return { data: content, passengers };
@@ -216,10 +330,10 @@ export class JetsSeatMapService {
     // `currency` and `seatLabel`. React reaches this shape because its
     // `setAvailabilityHandler` already rewrites `seat.price` to a string
     // and stashes `priceValue`/`currency`. Angular keeps the internal
-    // `seat.price` numeric (and never sets `priceValue`), so the handler
-    // promotes the numeric price into the public payload right here.
+    // `seat.price` numeric, so the handler promotes the numeric price into
+    // the public payload right here.
     const updatedPassengers = passengers.map(p =>
-      p.id === nextPassenger.id ? { ...p, seat: buildPassengerSeat(seat) } : p
+      p.id === nextPassenger.id ? { ...p, seat: buildPassengerSeat(seat, currencySign) } : p
     );
 
     const data = content.map(deck => ({
@@ -241,10 +355,7 @@ export class JetsSeatMapService {
     passengers: IPassenger[]
   ): { data: IDeckData[]; passengers: IPassenger[] } {
     const updatedPassengers = passengers.map(p => {
-      if (p.seat?.seatLabel === seat.number) {
-        const { seat: _seat, ...rest } = p;
-        return rest as IPassenger;
-      }
+      if (p.seat?.seatLabel === seat.number) return { ...p, seat: null };
       return p;
     });
 
@@ -254,8 +365,7 @@ export class JetsSeatMapService {
         ...row,
         seats: row.seats.map(s => {
           if (s.number !== seat.number) return s;
-          const { passenger: _p, ...rest } = s;
-          return { ...rest, status: ENTITY_STATUS_MAP.available };
+          return { ...s, status: ENTITY_STATUS_MAP.available, passenger: null };
         }),
       })),
     }));
@@ -266,21 +376,14 @@ export class JetsSeatMapService {
   getNextPassenger(passengers: IPassenger[]): IPassenger | null {
     // React parity (SeatMap/service.js:198): readOnly passengers never bid for
     // the next free seat — they're considered terminally placed.
-    return passengers.find(p => !p.seat && !p.readOnly) ?? null;
+    return passengers.find(p => !p.seat?.seatLabel && !p.readOnly) ?? null;
   }
 
   addAbbrToPassengers(passengers: IPassenger[] | undefined): IPassenger[] {
     if (!passengers?.length) return [];
     return passengers.map((p, index) => ({
       ...p,
-      abbr: p.passengerLabel
-        ? p.passengerLabel
-            .split(' ')
-            .map(w => w[0])
-            .join('')
-            .toUpperCase()
-            .slice(0, 2)
-        : `P${index + 1}`,
+      abbr: getPassengerAbbr(p.passengerLabel, index + 1),
     }));
   }
 
@@ -322,7 +425,30 @@ export class JetsSeatMapService {
       // x (explicit `left`) instead of the vertical `left: 8px` + arrow. The
       // tooltip lives outside the rotor, so screen-space coords place it
       // correctly and upright. `--horizontal` CSS frees the `right` constraint.
-      return { seat, top, left: seatCenterLeft, nextPassenger, lang: lang as any, openBelow, horizontal: true };
+      // The built-in tooltip measures itself and places itself beside the seat
+      // (see JetsTooltipComponent), so pass the seat box and the map height.
+      // Like the React lib, it prefers the left side when the seat is in the
+      // right half of the element around the map (the map box as a fallback).
+      const outerRect = mapElement.closest('sm-jets-seat-map')?.parentElement?.getBoundingClientRect();
+      const refRect = outerRect?.width ? outerRect : mapRect;
+      const seatTop = seatRect.top - mapRect.top + mapElement.scrollTop;
+      return {
+        seat,
+        top,
+        left: seatCenterLeft,
+        nextPassenger,
+        lang: lang as any,
+        openBelow,
+        horizontal: true,
+        seatBox: {
+          left: seatRect.left - mapRect.left,
+          right: seatRect.right - mapRect.left,
+          top: seatTop,
+          bottom: seatTop + seatRect.height,
+        },
+        mapHeight: mapRect.height,
+        preferLeft: seatRect.left > refRect.left + refRect.width / 2,
+      };
     }
 
     // The tooltip has CSS `left: 8px`, so subtract that offset for the arrow.

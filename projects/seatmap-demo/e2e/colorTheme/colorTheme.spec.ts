@@ -233,7 +233,7 @@ const FEW_ROWS_FROM_TOP: CloseUp = { kind: 'rows', from: 0, count: 2 };
 const TOOLTIP_CLOSEUP: CloseUp = { kind: 'element', selector: '.jets-tooltip', padding: 16 };
 const DECK_SELECTOR_CLOSEUP: CloseUp = {
   kind: 'element',
-  selector: '.jets-seatmap-header',
+  selector: '.jets-deck-selector',
   padding: 20,
 };
 // Pick a bulk that actually carries a sticker overlay — the first .jets-bulk
@@ -501,7 +501,7 @@ const FIELD_CASES: FieldCase[] = [
   // deckHeightSpacing pads the top/bottom of `.jets-deck` (native px scaled by
   // deck scale). BASELINE_THEME already sets 100; this case bumps it to 200,
   // so paddingTop ≈ 200*scale (~49 at the demo's ~0.247 scale) — comfortably
-  // above the 4px CSS default and the ~25 px baseline shoulder. The screenshot
+  // above the ~25 px baseline shoulder. The screenshot
   // picks up the shift; the verify pins the binding at the DOM level so a
   // silent regression can't slip through.
   {
@@ -517,7 +517,7 @@ const FIELD_CASES: FieldCase[] = [
   },
   { field: 'deckSeparation', value: 80, extraConfig: { singleDeckMode: false } },
 
-  // ─── Deck selector (renders in .jets-seatmap-header above the map) ────
+  // ─── Deck selector (renders inside the map, top-left) ────
   {
     field: 'deckSelectorStrokeColor',
     value: '#ff0000',

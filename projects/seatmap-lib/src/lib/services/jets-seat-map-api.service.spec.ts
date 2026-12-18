@@ -5,6 +5,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { JetsSeatMapApiService } from './jets-seat-map-api.service';
 import { SeatmapAuthService } from './seatmap-auth.service';
 import { IApiFlightRequest, IConfig } from '../types';
+import { DEFAULT_SUPPORTED_FEATURES } from '../constants';
+import { SUPPORTED_BULKS_COUNT } from './bulk-template.service';
 
 function makeConfig(overrides: Partial<IConfig> = {}): IConfig {
   return {
@@ -33,6 +35,7 @@ function makeFlightRequest(overrides: Partial<IApiFlightRequest> = {}): IApiFlig
 }
 
 const URL = 'https://api.example.test/flight/features/plane/seatmap';
+const SEATMAP_OK = { seatDetails: { decks: [] } };
 
 describe('JetsSeatMapApiService', () => {
   let service: JetsSeatMapApiService;
@@ -62,7 +65,7 @@ describe('JetsSeatMapApiService', () => {
     httpMock.verify();
   });
 
-  it('should POST to the seatmap endpoint with flight/lang/units/supportedSeatTypesCount in the body', async () => {
+  it('should POST to the seatmap endpoint with the same body as the React lib', async () => {
     const config = makeConfig();
     const flight = makeFlightRequest();
 
@@ -73,13 +76,26 @@ describe('JetsSeatMapApiService', () => {
 
     const req = httpMock.expectOne(URL);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body.lang).toBe('EN');
-    expect(req.request.body.units).toBe('metric');
-    expect(req.request.body.flight).toMatchObject({ id: 'flt-1', airlineCode: 'AA' });
-    expect(typeof req.request.body.supportedSeatTypesCount).toBe('number');
-    expect(req.request.body.supportedSeatTypesCount).toBeGreaterThan(0);
+    expect(req.request.body).toEqual({
+      flight: {
+        id: 'flt-1',
+        airlineCode: 'AA',
+        flightNo: '100',
+        departureDate: '2026-06-01',
+        departure: 'JFK',
+        arrival: 'LAX',
+        cabinClass: 'A',
+      },
+      lang: 'EN',
+      units: 'metric',
+      capabilities: {
+        supportedSeatTypesCount: 49,
+        supportedBulksCount: SUPPORTED_BULKS_COUNT,
+        supportedFeatures: DEFAULT_SUPPORTED_FEATURES,
+      },
+    });
 
-    req.flush({});
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -89,7 +105,7 @@ describe('JetsSeatMapApiService', () => {
     await Promise.resolve();
     const req = httpMock.expectOne(URL);
     expect(req.request.headers.get('Authorization')).toBe('Bearer TKN');
-    req.flush({});
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -99,7 +115,9 @@ describe('JetsSeatMapApiService', () => {
     await Promise.resolve();
     const req = httpMock.expectOne(URL);
     expect(req.request.headers.get('Authorization')).toBe('Token TKN');
-    req.flush({});
+    // React parity: the same scheme is used for the API key on login
+    expect(authMock.getToken).toHaveBeenCalledWith('https://api.example.test', 'app', 'secret', 'Token');
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -115,7 +133,7 @@ describe('JetsSeatMapApiService', () => {
     expect(req.request.body.traceId).toBeUndefined();
     expect(req.request.body.segment).toBeUndefined();
     expect(req.request.body.flight).toBeDefined();
-    req.flush({});
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -125,7 +143,7 @@ describe('JetsSeatMapApiService', () => {
     await Promise.resolve();
     const req = httpMock.expectOne(URL);
     expect('metadata' in req.request.body).toBe(false);
-    req.flush({});
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -137,8 +155,8 @@ describe('JetsSeatMapApiService', () => {
     const req = httpMock.expectOne(URL);
 
     expect(keyFn).toHaveBeenCalledTimes(1);
-    expect(authMock.getToken).toHaveBeenCalledWith('https://api.example.test', 'app', 'dynamic-key');
-    req.flush({});
+    expect(authMock.getToken).toHaveBeenCalledWith('https://api.example.test', 'app', 'dynamic-key', 'Bearer');
+    req.flush(SEATMAP_OK);
     await pending;
   });
 
@@ -159,10 +177,11 @@ describe('JetsSeatMapApiService', () => {
     await Promise.resolve();
 
     expect(authMock.clearToken).toHaveBeenCalledWith('https://api.example.test', 'app');
+    expect(authMock.getToken).toHaveBeenLastCalledWith('https://api.example.test', 'app', 'secret', 'Bearer');
 
     const second = httpMock.expectOne(URL);
     expect(second.request.headers.get('Authorization')).toBe('Bearer TKN2');
-    second.flush({ ok: true });
+    second.flush(SEATMAP_OK);
 
     await pending;
   });
@@ -224,6 +243,41 @@ describe('JetsSeatMapApiService', () => {
     });
     expect(response.entertainment).toMatchObject({ exists: true });
     expect(response.wifi).toMatchObject({ exists: true });
+  });
+
+  describe('amenities per cabin class', () => {
+    const power = { exists: true, summary: 'Power available: USB' };
+    const wifi = { exists: true, summary: 'Wi-Fi enabled' };
+
+    async function amenitiesOf(cabinClass: 'A' | 'E', body: unknown) {
+      const pending = service.getSeatmapData(makeFlightRequest({ cabinClass }), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).flush(body as object);
+      return (await pending).amenitiesByClass;
+    }
+
+    it('keeps the data of every class apart', async () => {
+      const result = await amenitiesOf('A', [
+        { id: 'flt-1', decks: [{ rows: [] }] },
+        { id: 'flt-1:F', error: 'no data' },
+        { id: 'flt-1:B', wifi },
+        { id: 'flt-1:E', power },
+      ]);
+      expect(result?.['F']).toEqual({});
+      expect(result?.['B']).toEqual({ wifi });
+      expect(result?.['E']).toEqual({ power });
+    });
+
+    it('gives the data of the flight item to the requested class', async () => {
+      const flightItem = { id: 'flt-1', power, wifi, decks: [{ rows: [] }] };
+      expect(await amenitiesOf('E', [flightItem])).toEqual({ E: { power, wifi } });
+      expect(await amenitiesOf('A', [flightItem])).toEqual({});
+    });
+
+    it('is not set when the answer is one object', async () => {
+      expect(await amenitiesOf('A', { power, decks: [{ rows: [] }] })).toBeUndefined();
+    });
   });
 
   it('should extract availabilityData from the `id: "availabilityData"` array element (React parity)', async () => {
@@ -305,7 +359,110 @@ describe('JetsSeatMapApiService', () => {
     expect(req.request.body.flight.planeCode).toBeUndefined();
     expect(req.request.body.flight.startRow).toBeUndefined();
     expect(req.request.body.flight.id).toBe('flt-1');
-    req.flush({});
+    req.flush(SEATMAP_OK);
     await pending;
+  });
+
+  it.each([
+    ['EN', 'EN'],
+    ['de', 'DE'],
+    ['pt-br', 'PT-BR'],
+    ['da', 'DA'],
+    ['IW', 'IW'], // known to the API, no built-in texts in this lib
+    ['XX', 'EN'],
+    ['', 'EN'],
+    [undefined, 'EN'],
+  ])('should send lang %s as %s', async (lang, sent) => {
+    const pending = service.getSeatmapData(
+      makeFlightRequest({ lang: lang as IApiFlightRequest['lang'] }),
+      makeConfig()
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    const req = httpMock.expectOne(URL);
+    expect(req.request.body.lang).toBe(sent);
+    req.flush(SEATMAP_OK);
+    await pending;
+  });
+
+  describe('answer element of the flight', () => {
+    const decks = (name: string) => ({ seatDetails: { decks: [{ title: name, rows: [] }] } });
+
+    async function titleOf(body: unknown): Promise<string | undefined> {
+      const pending = service.getSeatmapData(makeFlightRequest(), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).flush(body as any);
+      return (await pending).seatDetails?.decks?.[0].title;
+    }
+
+    it('should be the one with the flight id, not the first one', async () => {
+      expect(
+        await titleOf([
+          { id: 'other', ...decks('other') },
+          { id: 'flt-1', ...decks('mine') },
+        ])
+      ).toBe('mine');
+    });
+
+    it('should fall back to the first one with decks when no id matches', async () => {
+      expect(await titleOf([{ id: 'x:E' }, { id: 'x', ...decks('first') }])).toBe('first');
+    });
+
+    it('should fall back to the first one with decks when the matching one has none', async () => {
+      expect(await titleOf([{ id: 'flt-1' }, { id: 'x', ...decks('first') }])).toBe('first');
+    });
+  });
+
+  describe('error texts (React parity)', () => {
+    async function respond(body: unknown, init?: { status: number; statusText: string }) {
+      const pending = service.getSeatmapData(makeFlightRequest(), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).flush(body as any, init);
+      return pending;
+    }
+
+    it('should report `postData: <status> - <API message>` for an HTTP error', async () => {
+      const pending = respond(
+        { statusCode: 400, message: 'arrival must be shorter than or equal to 3 characters', error: 'Bad Request' },
+        { status: 400, statusText: 'Bad Request' }
+      );
+      await expect(pending).rejects.toThrow('postData: 400 - arrival must be shorter than or equal to 3 characters');
+    });
+
+    it('should keep the HTTP client text when the API body has no message', async () => {
+      const pending = respond('Server Error', { status: 500, statusText: 'Server Error' });
+      await expect(pending).rejects.toThrow(/^postData: 500 - Http failure response for .*500 Server Error$/);
+    });
+
+    it('should keep the HTTP client text when there is no answer (network error)', async () => {
+      const pending = service.getSeatmapData(makeFlightRequest(), makeConfig());
+      await Promise.resolve();
+      await Promise.resolve();
+      httpMock.expectOne(URL).error(new ProgressEvent('error'));
+      await expect(pending).rejects.toThrow(/^postData: 0 - Http failure response for /);
+    });
+
+    it('should pass a login error through unchanged', async () => {
+      authMock.getToken.mockRejectedValueOnce(new Error('getData: 403 - Forbidden'));
+      await expect(service.getSeatmapData(makeFlightRequest(), makeConfig())).rejects.toThrow(
+        'getData: 403 - Forbidden'
+      );
+    });
+
+    it('should report missing seat details for an object answer', async () => {
+      await expect(respond({ plane: {} })).rejects.toThrow('data is not found for the flight: flt-1');
+    });
+
+    it('should report missing seat details for an array answer without decks', async () => {
+      await expect(respond([{ id: 'flt-1' }, { id: 'flt-1:E', cabin: { pitch: 30 } }])).rejects.toThrow(
+        'data is not found for the flight: flt-1'
+      );
+    });
+
+    it('should report missing seat details for an empty array answer', async () => {
+      await expect(respond([])).rejects.toThrow('data is not found for the flight: flt-1');
+    });
   });
 });

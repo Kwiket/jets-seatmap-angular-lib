@@ -1,6 +1,6 @@
 # singleDeckMode
 
-When true, shows one deck at a time with a deck-selector tab strip.
+When true, shows one deck at a time with a deck switch button.
 When false, stacks all decks vertically on the same page.
 
 `builtInDeckSelector: true` is forced so the selector remains visible in

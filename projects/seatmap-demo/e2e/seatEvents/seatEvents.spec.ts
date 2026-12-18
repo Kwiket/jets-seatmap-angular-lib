@@ -54,6 +54,11 @@ test('seat events — react-parity contract', async ({ page }) => {
   // microtask + 100ms so Angular's change detection runs between events.
   await seat.dispatchEvent('mouseenter');
   await page.waitForTimeout(100);
+  const label = await page.evaluate(
+    () =>
+      (window as Window & { __lastTooltipRequest?: { seat?: { label?: string } } }).__lastTooltipRequest?.seat?.label
+  );
+  expect(label).toBeTruthy();
   await seat.dispatchEvent('click');
   await page.waitForTimeout(100);
   await seat.dispatchEvent('mouseleave');
@@ -61,8 +66,9 @@ test('seat events — react-parity contract', async ({ page }) => {
 
   // Event-log assertions — these are the actual contract checks.
   const log = page.locator('.demo-log-list');
-  await expect(log.locator('.log-mouseClick').first()).toContainText('Mouse click seat');
-  await expect(log.locator('.log-mouseLeave').first()).toContainText('Mouse leave seat');
+  await expect(log.locator('.log-tooltip').first()).toContainText(`Tooltip requested for seat ${label}`);
+  await expect(log.locator('.log-mouseClick').first()).toContainText(`Mouse click seat ${label}`);
+  await expect(log.locator('.log-mouseLeave').first()).toContainText(`Mouse leave seat ${label}`);
   // Last availability run should reflect ZZ9 as missing.
   await expect(log.locator('.log-availability').first()).toContainText('missing: 2');
 

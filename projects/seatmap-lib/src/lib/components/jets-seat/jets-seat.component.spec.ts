@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { JetsSeatComponent } from './jets-seat.component';
-import { ISeatData } from '../../types';
-import { ENTITY_STATUS_MAP, ENTITY_TYPE_MAP, SEAT_SIZE_BY_TYPE } from '../../constants';
+import { IColorTheme, ISeatData } from '../../types';
+import { DEFAULT_COLOR_THEME, ENTITY_STATUS_MAP, ENTITY_TYPE_MAP, SEAT_SIZE_BY_TYPE } from '../../constants';
 
 function makeSeat(overrides: Partial<ISeatData> = {}): ISeatData {
   return {
@@ -191,8 +191,9 @@ describe('JetsSeatComponent', () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it('should NOT emit seatClick for unavailable seat', () => {
+    it('should NOT emit seatClick for unavailable seat with grid semantics on', () => {
       component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
+      component.gridSemantics = true;
       fixture.detectChanges();
 
       const spy = vi.fn();
@@ -202,8 +203,9 @@ describe('JetsSeatComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('should NOT emit seatClick for disabled seat', () => {
+    it('should NOT emit seatClick for disabled seat with grid semantics on', () => {
       component.data = makeSeat({ status: ENTITY_STATUS_MAP.disabled });
+      component.gridSemantics = true;
       fixture.detectChanges();
 
       const spy = vi.fn();
@@ -211,6 +213,45 @@ describe('JetsSeatComponent', () => {
 
       fixture.nativeElement.querySelector('.jets-seat').click();
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('emits seatClick for unavailable and disabled seats with grid semantics off (React parity)', () => {
+      // The fixture from beforeEach needs data before new fixtures are created.
+      component.data = makeSeat();
+      fixture.detectChanges();
+      for (const status of [ENTITY_STATUS_MAP.unavailable, ENTITY_STATUS_MAP.disabled]) {
+        fixture = TestBed.createComponent(JetsSeatComponent);
+        component = fixture.componentInstance;
+        component.data = makeSeat({ status });
+        fixture.detectChanges();
+
+        const spy = vi.fn();
+        component.seatClick.subscribe(spy);
+
+        fixture.nativeElement.querySelector('.jets-seat').click();
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('focuses the seat on click with grid semantics on, without scrolling', () => {
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.available });
+      component.gridSemantics = true;
+      fixture.detectChanges();
+
+      const seatEl = fixture.nativeElement.querySelector('.jets-seat') as HTMLElement;
+      const focusSpy = vi.spyOn(seatEl, 'focus');
+      seatEl.click();
+      expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it('does not focus the seat on click with grid semantics off', () => {
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.available });
+      fixture.detectChanges();
+
+      const seatEl = fixture.nativeElement.querySelector('.jets-seat') as HTMLElement;
+      const focusSpy = vi.spyOn(seatEl, 'focus');
+      seatEl.click();
+      expect(focusSpy).not.toHaveBeenCalled();
     });
 
     it('should NOT emit seatClick for aisle', () => {
@@ -276,7 +317,7 @@ describe('JetsSeatComponent', () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it('should NOT emit mouse events for unavailable seat', () => {
+    it('should emit mouse events for an unavailable seat (React parity)', () => {
       component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
       fixture.detectChanges();
 
@@ -289,8 +330,8 @@ describe('JetsSeatComponent', () => {
       seatEl.dispatchEvent(new MouseEvent('mouseenter'));
       seatEl.dispatchEvent(new MouseEvent('mouseleave'));
 
-      expect(enterSpy).not.toHaveBeenCalled();
-      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(enterSpy).toHaveBeenCalledTimes(1);
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -476,8 +517,9 @@ describe('JetsSeatComponent', () => {
       expect(payload.event).toBeInstanceOf(MouseEvent);
     });
 
-    it('does NOT emit seatClick when tap → click lands on a disabled seat', () => {
+    it('does NOT emit seatClick when tap -> click lands on a disabled seat with grid semantics on', () => {
       component.data = makeSeat({ status: ENTITY_STATUS_MAP.disabled });
+      component.gridSemantics = true;
       fixture.detectChanges();
 
       const spy = vi.fn();
@@ -491,6 +533,56 @@ describe('JetsSeatComponent', () => {
     });
   });
 
+  // --- Grid semantics off (default, React parity) -----------------------
+
+  describe('Grid semantics off', () => {
+    it('renders every cell as a plain div with no role, aria attributes or tabindex', () => {
+      // The fixture from beforeEach needs data before new fixtures are created.
+      component.data = makeSeat();
+      fixture.detectChanges();
+      for (const data of [
+        makeSeat({ status: ENTITY_STATUS_MAP.available }),
+        makeSeat({ status: ENTITY_STATUS_MAP.unavailable }),
+        makeSeat({ type: ENTITY_TYPE_MAP.aisle, letter: '' }),
+      ]) {
+        fixture = TestBed.createComponent(JetsSeatComponent);
+        component = fixture.componentInstance;
+        component.data = data;
+        component.ariaLabel = 'Seat 1A';
+        component.ariaSelected = false;
+        component.ariaDisabled = false;
+        component.colIndex = 1;
+        component.rowIndex = 1;
+        fixture.detectChanges();
+
+        const root = fixture.nativeElement.querySelector('.jets-seat') as HTMLElement;
+        expect(root.tagName).toBe('DIV');
+        for (const attr of [
+          'role',
+          'type',
+          'tabindex',
+          'aria-label',
+          'aria-selected',
+          'aria-disabled',
+          'aria-colindex',
+          'aria-rowindex',
+        ]) {
+          expect(root.hasAttribute(attr)).toBe(false);
+        }
+      }
+    });
+
+    it('keeps the seat look: same classes, size, number label and data-seat-number', () => {
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.available });
+      fixture.detectChanges();
+      const root = fixture.nativeElement.querySelector('.jets-seat') as HTMLElement;
+      expect(root.classList.contains('jets-seat--seat')).toBe(true);
+      expect(root.getAttribute('data-seat-number')).toBe('1A');
+      expect(root.querySelector('.jets-seat__number')?.textContent?.trim()).toBe('1A');
+      expect(root.querySelector('.jets-seat__svg')).not.toBeNull();
+    });
+  });
+
   // ─── ARIA semantics (commit 5) ────────────────────────────────────────
   //
   // Commit 5 makes every seat a real <button> so screen readers identify it
@@ -498,6 +590,11 @@ describe('JetsSeatComponent', () => {
   // cells (aisle/empty/index) stay as <div> because they aren't interactive.
 
   describe('ARIA semantics', () => {
+    // These attributes exist only with config.wcag.gridSemantics on.
+    beforeEach(() => {
+      component.gridSemantics = true;
+    });
+
     it('renders a <button> for seat cells and a <div> for aisle/empty cells', () => {
       component.data = makeSeat({ type: ENTITY_TYPE_MAP.seat });
       fixture.detectChanges();
@@ -508,6 +605,7 @@ describe('JetsSeatComponent', () => {
       // Re-mount with a non-interactive cell.
       fixture = TestBed.createComponent(JetsSeatComponent);
       component = fixture.componentInstance;
+      component.gridSemantics = true;
       component.data = makeSeat({ type: ENTITY_TYPE_MAP.aisle, letter: '' });
       fixture.detectChanges();
       root = fixture.nativeElement.querySelector('.jets-seat');
@@ -618,8 +716,8 @@ describe('JetsSeatComponent', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('does NOT emit mouse events when ariaDisabled=true', () => {
-      component.data = makeSeat({ status: ENTITY_STATUS_MAP.available });
+    it('still emits mouse events when ariaDisabled=true (React parity)', () => {
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
       component.ariaDisabled = true;
       fixture.detectChanges();
 
@@ -632,14 +730,19 @@ describe('JetsSeatComponent', () => {
       btn.dispatchEvent(new MouseEvent('mouseenter'));
       btn.dispatchEvent(new MouseEvent('mouseleave'));
 
-      expect(enterSpy).not.toHaveBeenCalled();
-      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(enterSpy).toHaveBeenCalledTimes(1);
+      expect(leaveSpy).toHaveBeenCalledTimes(1);
     });
   });
 
   // ─── Grid cell semantics (commit 6) ─────────────────────────────────────
 
   describe('Grid cell semantics (commit 6)', () => {
+    // These attributes exist only with config.wcag.gridSemantics on.
+    beforeEach(() => {
+      component.gridSemantics = true;
+    });
+
     it('sets role="gridcell" on the seat button', () => {
       component.data = makeSeat();
       fixture.detectChanges();
@@ -693,6 +796,49 @@ describe('JetsSeatComponent', () => {
       fixture.detectChanges();
       btn = (fixture.nativeElement as HTMLElement).querySelector('button.jets-seat');
       expect(btn?.getAttribute('tabindex')).toBe('-1');
+    });
+  });
+
+  // ─── Seat fill colour ──────────────────────────────────────────────────
+
+  describe('Fill colour', () => {
+    // `color` is the availability result, `originalColor` the seat's own API / score colour.
+    const resolve = (data: Partial<ISeatData>, colorTheme?: IColorTheme) => {
+      component.data = makeSeat({ color: '#00ff00', originalColor: '#0000ff', ...data });
+      component.colorTheme = colorTheme;
+      return (component as unknown as { _resolveStyle(): { fillColor: string; strokeColor: string } })._resolveStyle();
+    };
+    const selected = { status: ENTITY_STATUS_MAP.selected } as Partial<ISeatData>;
+
+    it('fills a selected seat with its availability colour, like the React lib', () => {
+      expect(resolve(selected).fillColor).toBe('#00ff00');
+    });
+
+    it('fills a selected seat with its availability colour when only seatSelectedStrokeColor is set', () => {
+      const style = resolve(selected, { seatSelectedStrokeColor: '#ff0000' });
+      expect(style.fillColor).toBe('#00ff00');
+      expect(style.strokeColor).toBe('#ff0000');
+    });
+
+    it('keeps seatSelectedColor first for a selected seat', () => {
+      expect(resolve(selected, { seatSelectedColor: '#ff00ff' }).fillColor).toBe('#ff00ff');
+    });
+
+    it('keeps the theme selected colour with forceThemeSeatColors', () => {
+      expect(resolve(selected, { forceThemeSeatColors: true }).fillColor).toBe(DEFAULT_COLOR_THEME.seatSelectedColor);
+    });
+
+    it('keeps seatAvailableColor first for a selected seat with seatSelectedStrokeColor', () => {
+      const theme = { seatAvailableColor: '#00bcd4', seatSelectedStrokeColor: '#ff0000' };
+      expect(resolve(selected, theme).fillColor).toBe('#00bcd4');
+    });
+
+    it('falls back to the original colour when a selected seat has no colour', () => {
+      expect(resolve({ ...selected, color: undefined }).fillColor).toBe('#0000ff');
+    });
+
+    it('fills an available seat with its availability colour', () => {
+      expect(resolve({}).fillColor).toBe('#00ff00');
     });
   });
 });

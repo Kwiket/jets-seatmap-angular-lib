@@ -35,7 +35,7 @@ async function bodyColours(page: Page): Promise<Set<string>> {
 test.describe('seat colour modes (config-driven)', () => {
   test('both off: seatAvailableColor flattens every available seat', async ({ page }) => {
     await page.goto('/');
-    await applyConfigAndReady(page, { colorTheme: { seatAvailableColor: FLAT } }, { availability: [] });
+    await applyConfigAndReady(page, { colorTheme: { seatAvailableColor: FLAT } }, { availability: [{ label: '*' }] });
     const colours = await bodyColours(page);
     expect(colours.size).toBe(1);
     expect([...colours][0]).toBe(FLAT);
@@ -43,13 +43,21 @@ test.describe('seat colour modes (config-driven)', () => {
 
   test('score on: ranges colour the seats', async ({ page }) => {
     await page.goto('/');
-    await applyConfigAndReady(page, { colorTheme: { customSeatColorRanges: RANGES } }, { availability: [] });
+    await applyConfigAndReady(
+      page,
+      { colorTheme: { customSeatColorRanges: RANGES } },
+      { availability: [{ label: '*' }] }
+    );
     expect(await bodyColours(page)).toContain('#abcdef');
   });
 
   test('class on: class palette overrides the API colour', async ({ page }) => {
     await page.goto('/');
-    await applyConfigAndReady(page, { colorTheme: { customSeatColorClasses: CLASSES } }, { availability: [] });
+    await applyConfigAndReady(
+      page,
+      { colorTheme: { customSeatColorClasses: CLASSES } },
+      { availability: [{ label: '*' }] }
+    );
     const colours = await bodyColours(page);
     expect(colours.size).toBeGreaterThan(0);
     expect(
@@ -66,7 +74,7 @@ test.describe('seat colour modes (config-driven)', () => {
     await applyConfigAndReady(
       page,
       { colorTheme: { customSeatColorRanges: RANGES, customSeatColorClasses: CLASSES } },
-      { availability: [] }
+      { availability: [{ label: '*' }] }
     );
     const colours = await bodyColours(page);
     expect(colours.has('#abcdef')).toBe(true);

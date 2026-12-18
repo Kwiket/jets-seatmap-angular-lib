@@ -30,7 +30,13 @@ import { LOCALES_MAP } from '../../constants';
         border: 3px solid #e0e0e0;
         border-top-color: rgb(0, 68, 153);
         border-radius: 50%;
-        animation: jets-spin 0.8s linear infinite;
+      }
+
+      /* Like the React lib: spin only when the user has not asked for reduced motion. */
+      @media (prefers-reduced-motion: no-preference) {
+        .jets-not-init--spinner {
+          animation: jets-spin 0.8s linear infinite;
+        }
       }
 
       @keyframes jets-spin {

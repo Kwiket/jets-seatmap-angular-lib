@@ -10,7 +10,7 @@
  *   Score OFF, Class ON       ->  colorTheme.customSeatColorClasses (per-class palette)
  *   Score ON,  Class ON       ->  ranges + classes (score wins; class fills the rest)
  *
- * All seats are rendered available (`availability: []`) so the colours are
+ * All seats are rendered available (`availability: [{ label: '*' }]`) so the colours are
  * visible across the whole cabin. Run with the dev demo on :4201:
  *   PW_BASE_URL=http://localhost:4201 npx playwright test \
  *     --config projects/seatmap-demo/e2e/playwright.config.ts \
@@ -80,7 +80,7 @@ test.describe('seat colour modes — demo emulation screenshots', () => {
       await applyConfigAndReady(
         page,
         { horizontal: false, visibleFuselage: true, visibleCabinTitles: true, colorTheme: mode.theme },
-        { availability: [] }
+        { availability: [{ label: '*' }] }
       );
       await page.waitForTimeout(400);
       await page
