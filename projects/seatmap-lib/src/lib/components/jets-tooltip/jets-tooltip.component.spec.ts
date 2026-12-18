@@ -1243,6 +1243,30 @@ describe('JetsTooltipComponent', () => {
     });
   });
 
+  describe('Hover tooltip', () => {
+    const isHover = () => fixture.nativeElement.querySelector('.jets-tooltip--hover') !== null;
+
+    beforeEach(() => (component.data = makeTooltipData()));
+
+    it('covers the gap to the seat when it has no buttons (hover mode)', () => {
+      component.showActions = false;
+      fixture.detectChanges();
+      expect(isHover()).toBe(true);
+    });
+
+    it('does not cover the gap in click mode', () => {
+      fixture.detectChanges();
+      expect(isHover()).toBe(false);
+    });
+
+    it('does not cover the gap in the side panel', () => {
+      component.showActions = false;
+      component.sidePanel = true;
+      fixture.detectChanges();
+      expect(isHover()).toBe(false);
+    });
+  });
+
   // ─── Horizontal layout (P1b: tooltip must stay upright & on-screen) ───────
   // The tooltip lives OUTSIDE the rotated rotor (architectural fix), so it is
   // never rotated; it is anchored to the seat with an explicit screen-space
