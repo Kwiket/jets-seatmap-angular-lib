@@ -146,6 +146,7 @@ If you prefer `NgModule`-style consumption, `JetsSeatMapModule` is also exported
     - [ Passengers](#-passengers)
     - [ Config](#-config)
     - [ seatJumpTo](#-seatjumpto)
+    - [ currentDeckIndex](#-currentdeckindex)
     - [ seatMapInited](#-seatmapinited)
     - [ layoutUpdated](#-layoutupdated)
     - [ tooltipRequested](#-tooltiprequested)
@@ -178,7 +179,7 @@ interface IFlight {
   departureDate: string;
   departure: string;
   arrival: string;
-  cabinClass: string;
+  cabinClass: 'E' | 'P' | 'B' | 'F' | 'A';
   passengerType?: string;
   planeCode?: number | string;
   startRow?: string;          // string [ 3 .. 24 ] characters
@@ -200,7 +201,6 @@ Example of data the seatmap receives:
   arrival: 'LHR',
   cabinClass: 'E',
   passengerType: 'ADT',
-  planeCode: null,
 }
 ```
 
@@ -239,7 +239,8 @@ asynchronously or not pass at all — it is `optional`.
 
 Without `availability` the seats have no price. A passenger without a seat can still select one, in the tooltip and in
 the list view. With no `passengers` the Select button is disabled. `availability: []` makes every seat unavailable.
-If `availability` arrives later, a seat selected before stays selected only when it is listed.
+If `availability` arrives later, a seat selected before stays selected with its passenger, unless the new list makes it
+unavailable: then the passenger loses the seat. Setting `availability` to `null` / `undefined` after load changes nothing.
 
 Interface, describing data types:
 
@@ -257,7 +258,8 @@ type TSeatAvailability = IIncomingSeat[];
 
 type TAdditionalProp = {
   label: string;
-  icon: string;            // supported icons are ["+", "-", "dot", "wifi", "movie", "power"], "dot" is default
+  icon?: string | null;    // supported icons are ["+", "-", "dot", "wifi", "power", "audioVideo", "bluetooth"], "dot" is default
+  cssClass?: string;       // see below
 };
 ```
 
@@ -287,19 +289,20 @@ Example of data the seatmap receives:
     ],
     color: 'green',
   },
-  { currency: 'USD', label: '20K', price: 33, onlyForPassengerType: 'ADT' },
+  { currency: 'USD', label: '20K', price: 33, onlyForPassengerType: ['ADT'] },
   { currency: 'USD', label: '21F', price: 13, onlyForPassengerType: ['ADT', 'CHD', 'INF'] },
   { currency: 'USD', label: '31B', price: 13, onlyForPassengerType: ['CHD', 'INF'] },
 ];
 ```
 
-You can pass a seat with `label` **"\*"**. This label works like an **all**-selector for seats. All seats with this
-`classCode` will be enabled with the wildcard `price` — individual seat configurations override it. You can pass a seat
-with `price` **0**, or no `price` field at all (treated as `0`).
+You can pass a seat with `label` **"\*"**. This label works like an **all**-selector for seats. All seats
+without their own entry become available with the wildcard values. An individual entry overrides them; a `price`,
+`currency` or `color` it does not have comes from the wildcard. You can pass a seat with `price` **0** (free). A price is
+shown only when there is a currency: `config.currencySign`, the entry or the wildcard.
 
 If `onlyForPassengerType` is empty or doesn't exist, then it has no restrictions.
 
-Coloring seats tip: `color` field priority — individual > wildcard > internal. If a `wildcard` color is present, it's
+Coloring seats tip: `color` field priority — individual > wildcard > internal. An invalid color is ignored. If a `wildcard` color is present, it's
 highly recommended to add a `color` property to all individual seats for visual distinction.
 
 All `additionalProps` can have a `cssClass` property assigned to the container, icon and label. For example, if
@@ -325,7 +328,7 @@ Interface, describing data types:
 ```typescript
 interface IPassenger {
   readonly id: string;
-  seat?: ISeat;
+  seat?: ISeat | null;
   passengerType?: TPassengerType;
   passengerLabel?: string;
   passengerColor?: string;
@@ -333,7 +336,7 @@ interface IPassenger {
 }
 
 interface ISeat {
-  price: number;
+  price?: number | string;    // shown as is in the tooltip of this seat
   seatLabel: string;
 }
 
@@ -370,6 +373,10 @@ Therefore, to allocate 2 passengers without any predefined seat or its type, the
 items.
 
 For passengers with `readOnly: true`, it is not possible to unselect the assigned seat.
+
+The next passenger to seat is the first one without `seat.seatLabel` and without `readOnly: true`. A new `passengers` list
+replaces the old one: selected seats that no passenger in the list holds become available. A passenger whose seat is
+unavailable loses that seat.
 
 &nbsp;
 
@@ -428,10 +435,11 @@ Full `config`:
   visibleNose: true,                        // Angular: show/hide the nose independently (fallback to visibleFuselage)
   visibleTail: true,                        // Angular: show/hide the tail independently (fallback to visibleFuselage)
   visibleWings: false,                      // show position of wings
+  flatBulks: false,                         // Angular: draw bulks flat, in `bulkCutColor` only
   visibleCabinTitles: true,
   customCabinTitles: { F: 'First', B: 'Business', P: 'Premium', E: 'Economy' },
 
-  builtInDeckSelector: false,               // render built-in deck switcher (multi-deck only)
+  builtInDeckSelector: false,               // render built-in deck switcher (2+ decks with `singleDeckMode`, not in the list view), default true
   singleDeckMode: true,                     // if false, double-deck mode is enabled
 
   builtInTooltip: true,                     // see `tooltipRequested` section
@@ -450,6 +458,8 @@ Full `config`:
   apiMetadata: {                            // proprietary data passed in the POST /flight/features/plane/seatmap body
     PROPRIETARY_KEY: 'PROPRIETARY_VALUE',
   },
+
+  wcag: { enabled: false },                 // accessibility settings, all off by default: see "Accessibility" section
 
   hiddenSeatFeatures: ['limitedRecline', 'getColdByExit', 'doNotRecline', 'wingInWindow', 'nearLavatory', 'nearGalley'],
 
@@ -546,7 +556,8 @@ The seatmap supports dynamic seat coloring based on score values. When a seat ha
 - Scores outside the 1–10 range are ignored.
 - Overlapping ranges use the first matching range.
 
-**Priority order:** Score-based color > Original seat color > Default color.
+**Priority order:** Score-based color > Original seat color > Default color. `colorTheme.seatAvailableColor` and a `color`
+in `availability` win over all of them, see the full list below.
 
 ### Seat colour priority
 
@@ -558,6 +569,8 @@ Available seats resolve their colour top-down:
 4. `colorTheme.customSeatColorClasses` — `Partial<Record<'F'|'B'|'P'|'E'|'A', string>>`; per-class flat colour.
 5. The seat's API `color`.
 6. Theme default available colour.
+
+A selected seat keeps this colour (from step 2 down) unless `colorTheme` sets `seatSelectedColor` or `forceThemeSeatColors`.
 
 There is no `colorfulSeatsByScore` / `colorfulSeatsByClass` flag — enable each axis by providing the
 corresponding palette; for a flat look set `seatAvailableColor`.
@@ -593,8 +606,12 @@ This **dedicated `@Input()`** allows you to open a tooltip for any seat by its l
 will scroll to the particular seat and the tooltip will be opened automatically. This will also trigger the
 [ tooltipRequested](#-tooltiprequested) event.
 
-The input is `optional`. The component tracks the value (by `seatLabel`) and **does not re-trigger** the jump if the
-same value is assigned again, or when unrelated `config` fields change.
+The input is `optional`. Every **new object** jumps again, also with the same `seatLabel`; changes of other inputs do not.
+It works in every tooltip mode and never selects the seat. If the seat is on another deck, that deck opens first.
+
+- A seat that is not on the map (also an empty label): nothing opens, and an open tooltip closes.
+- An unavailable seat: the view scrolls to it and `tooltipRequested` is sent, but the native tooltip does not open.
+- Set it after `seatMapInited`: a value set before the map is loaded is ignored.
 
 ```typescript
 interface ISeatJumpToData {
@@ -605,8 +622,20 @@ interface ISeatJumpToData {
 Example:
 
 ```html
-<sm-jets-seat-map ... [seatJumpTo]="{ seatLabel: '22D' }" />
+<sm-jets-seat-map ... [seatJumpTo]="seatJumpTo" />
 ```
+
+```typescript
+this.seatJumpTo = { seatLabel: '22D' };
+```
+
+&nbsp;
+
+### <a name="currentdeckindex"></a> currentDeckIndex
+
+The index of the deck to show, from `0` (default). It is applied when a new plane loads and on every change of the input,
+only with `singleDeckMode` (the default) and 2+ decks. An index that does not exist is ignored. The input does not follow the
+user: to know the deck on screen, use `currentDeckIndex` in [layoutUpdated](#layoutupdated).
 
 &nbsp;
 
@@ -624,8 +653,8 @@ interface IInitialLayoutData {
   decksCount: number;
   currentDeckIndex: number;
   media: IMediaData | null;     // cabin photos / panoramas, if any
-  availabilityData?: TSeatAvailability; // snapshot of the `availability` Input, when provided
-  error?: string;               // present only when a seatmap could not be built (omitted otherwise)
+  availabilityData?: { availableSeats: { label: string; currency: string; price: number }[] }; // from the API, if it sends it; not the `availability` input
+  error?: string;               // present only when a seatmap could not be built (omitted otherwise); the layout fields are then `undefined`
   allCabins: { code: string; title: string }[]; // all cabin classes detected in the source data (before cabin-class filtering)
   plane?: IPlaneData | null;    // plane data from the API, as received; `null` when the API has none; omitted on error
 }
@@ -683,8 +712,8 @@ interface IMediaPanoItem {
 
 ### <a name="layoutupdated"></a> layoutUpdated
 
-Fired after `seatMapInited` (also after a `config.width` change) and on every deck switch when `builtInDeckSelector` is
-`true` and more than one deck is available.
+Fired after `seatMapInited` (also after a `config.width` change) and on every deck switch: by the built-in deck selector, by
+`currentDeckIndex` or by `seatJumpTo`.
 
 ```typescript
 interface ILayoutData {
@@ -706,7 +735,11 @@ If `builtInTooltip` is `false`, the native tooltip will not show up — a custom
 data.
 
 If `tooltipOnHover` is `true`, the user can still select/deselect seats by clicking, even with `builtInTooltip: false`.
-To disable interaction completely, set `externalPassengerManagement` to `true`.
+To disable interaction completely, set `externalPassengerManagement` to `true` (it works only together with
+`tooltipOnHover: true`).
+
+On touch devices `tooltipOnHover` does not change the behavior: a tap opens the tooltip with its buttons, also with
+`externalPassengerManagement: true`.
 
 | `builtInTooltip` | `tooltipOnHover` | `externalPassengerManagement` | result                                                            |
 | :--------------: | :--------------: | :---------------------------: | ----------------------------------------------------------------- |
@@ -769,8 +802,8 @@ interface ISeatFeature {
 To show a feature as one text use `value`: 'Extra legroom' has `title: null`. A feature with a `title` has details in `value`
 ('Power plug' / 'Power available: AC/USB'). A safe label for every feature is `title || value`.
 
-With `tooltipOnHover: true` the event also comes for **unavailable** seats (the native tooltip does not open for them). In a
-custom tooltip check `seat.status` before you show a Select button.
+The event also comes for **unavailable** seats: on hover, on a click (not with `wcag.gridSemantics`) and on `seatJumpTo`. The
+native tooltip does not open for them. In a custom tooltip check `seat.status` before you show a Select button.
 
 **Hint:** use [`Element.getBoundingClientRect`](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect)
 to align a custom tooltip to the selected seat.
@@ -779,8 +812,8 @@ to align a custom tooltip to the selected seat.
 
 ### <a name="seatselected"></a> seatSelected
 
-Fired when a seat is selected. Provides the updated array of passengers with seat occupancy data. Only emitted when
-`externalPassengerManagement: false`.
+Fired when a seat is selected. Provides the updated array of passengers with seat occupancy data. Not emitted
+when clicks go to [seatMouseClick](#-seatmouseclick).
 
 ```typescript
 interface IPassenger {
@@ -886,7 +919,7 @@ onSeatMouseClick(data: ISeatMouseClickData): void {
 ### <a name="availabilityapplied"></a> availabilityApplied
 
 Triggered after the [Availability](#-availability) input is applied to the rendered decks — both on the initial load
-(when `availability` is passed alongside `flight`) and on every subsequent change of the `availability` input. The
+(when `availability` is passed alongside `flight`) and on every subsequent change of the `availability` input (except to `null` / `undefined`). The
 payload splits the provided seat labels into the ones that actually exist in the rendered seatmap and the ones that
 don't, which is useful for validating that the availability source is in sync with the plane data.
 
@@ -927,12 +960,12 @@ Additional `@Output()`s:
 | Output                     | Payload                  | When                                                              |
 | -------------------------- | ------------------------ | ----------------------------------------------------------------- |
 | `deckChanged`              | `number`                 | Active deck index changed.                                        |
-| `loadError`                | `string`                 | Failed to load the seatmap (HTTP error message).                  |
-| `seatMouseEnter`           | `ISeatMouseEnterData`    | Cursor entered seat boundaries — fires unconditionally (Angular-only; React has no equivalent). |
+| `loadError`                | `string`                 | Failed to load the seatmap; same text as `seatMapInited.error`.   |
+| `seatMouseEnter`           | `ISeatMouseEnterData`    | Cursor entered a seat that is not unavailable, in every tooltip mode (Angular-only; React has no equivalent). |
 | `activeTooltipChanged`     | `ITooltipData \| null`   | Built-in tooltip opened/closed.                                   |
-| `legendReady`              | `ILegendItem[]`          | Legend recomputed (after load / availability change).             |
+| `legendReady`              | `ILegendItem[]`          | Legend recomputed (after load, availability, theme or selection change). |
 | `mediaReady`               | `IMediaData \| null`     | Media (cabin photos) finished loading.                            |
-| `passengersChanged`        | `IPassenger[]`           | Internal passenger list changed (select/unselect).                |
+| `passengersChanged`        | `IPassenger[]`           | Internal passenger list changed (load, select, unselect).         |
 | `selectAvailableChanged`   | `boolean`                | Whether there is a passenger to seat next.                        |
 | `currencyDetected`         | `string`                 | Currency detected in availability / seatmap response.             |
 | `hasAvailabilityChanged`   | `boolean`                | Whether availability is currently present.                        |
@@ -954,17 +987,27 @@ An optional `componentOverrides` object can be passed via `config` to override a
 - `JetsNotInit` — the loading state shown before the seatmap is initialized.
 
 Overrides are applied internally via `NgComponentOutlet`. Your override component must be a standalone Angular component
-(or registered via an `NgModule`) and should accept the same inputs that the default implementation receives.
+(or registered via an `NgModule`) and must declare the inputs the library passes to it. In development mode Angular logs an
+error for each missing one:
+
+| Override          | Inputs |
+| ----------------- | ------ |
+| `JetsSeat`        | `data`, `colorTheme`, `showPrice`, `currencyOverride`, `scale`, `ariaLabel`, `ariaSelected`, `ariaDisabled`, `rovingTabindex`, `colIndex`, `rowIndex`, `lang` |
+| `JetsTooltip`     | `data`, `isSelectAvailable`, `showActions`, `showPrice`, `colorTheme`, `rightToLeft`, `hiddenSeatFeatures`, `currencyOverride`, `showSelectRestrictionReason`, `dialogMode` |
+| `JetsTooltipView` | `data`, `isSelectAvailable`, `showActions`, `showPrice`, `colorTheme`, `sidePanel`, `rightToLeft`, `hiddenSeatFeatures` |
+| `JetsNotInit`     | `lang` |
 
 ```typescript
-import { Component } from '@angular/core';
+import { Component, Input } from '@angular/core';
 
 @Component({
   selector: 'app-my-loader',
   standalone: true,
   template: `<div class="my-loader">Loading…</div>`,
 })
-export class MyCustomLoader {}
+export class MyCustomLoader {
+  @Input() lang?: string;
+}
 
 // …in the host config:
 config = {
@@ -978,49 +1021,99 @@ config = {
 };
 ```
 
+### Actions an override must call
+
+The library does not listen to outputs of an override. Inject the seat map and call its methods:
+
+```typescript
+private map = inject(JetsSeatMapComponent);
+
+// JetsSeat
+this.map.onSeatClick({ seat: this.data, element, event });      // click
+this.map.onSeatMouseEnter({ seat: this.data, element, event }); // hover, needed for `tooltipOnHover`
+this.map.onSeatMouseLeave({ seat: this.data, element, event });
+
+// JetsTooltip, JetsTooltipView
+this.map.onTooltipSelect(this.data.seat);
+this.map.onTooltipUnselect(this.data.seat);
+this.map.onTooltipClose();
+```
+
+- `JetsSeat` is also rendered for the cells between seats: draw a seat only when `data.type === 'seat'`. Put
+  `data-seat-number` with `data.number` on its element, `seatJumpTo` looks for it.
+- Show the tooltip buttons only with `showActions: true`. It is `false` in hover mode, where a click on the seat selects it.
+- `onTooltipSelect` does not check the passenger type. Allow Select only when `isSelectAvailable` is `true` and
+  `data.seat.passengerTypes` includes `data.nextPassenger.passengerType` (when the passenger has a type).
+- A click inside a custom seat or tooltip does not close the tooltip.
+
 ### `JetsTooltip` vs `JetsTooltipView`
 
 `JetsTooltipView` is an alternative way of implementing a custom tooltip by overriding only the presentational layer.
-It is rendered inside the default `JetsTooltipComponent`, so you keep the built-in positioning / lifecycle without
-having to re-implement them.
+It is rendered inside the default `JetsTooltipComponent`, in place of its content.
 
-If you override the whole `JetsTooltip`, you take ownership of positioning, opening, closing and interaction events
-(`tooltipRequested`, `activeTooltipChanged`, etc.).
+In both cases the library opens and closes the tooltip and sends the events (`tooltipRequested`, `activeTooltipChanged`,
+etc.), and your component sets its own position from `data.top`, `data.left` and `data.openBelow`. Neither is shown with
+`builtInTooltip: false`.
 
 &nbsp;
 
 ## Accessibility
 
-This component meets WCAG 2.2 Level AA where the seat-grid widget is concerned. The host page remains responsible
-for landmark / page-title / language / authentication concerns (full breakdown in [`docs/ACR.md`](../../docs/ACR.md)).
+The accessibility features are **opt-in** via `config.wcag`. With them the seat-grid widget targets WCAG 2.2 Level AA; the
+criteria it meets only in part are listed in [`docs/ACR.md`](../../docs/ACR.md). The host page remains responsible for
+page-title / language / authentication concerns.
+
+### Settings
+
+Every flag is `false` by default. `wcag.enabled: true` turns on all flags that are not set to `false`:
+
+```typescript
+config = { ...config, wcag: { enabled: true, alternativeView: 'auto' } };
+```
+
+| `config.wcag` key | What it turns on |
+| --- | --- |
+| `gridSemantics` | Grid roles, seat names and states for screen readers; seats become focusable buttons |
+| `keyboardNavigation` | Arrow keys and other grid keys, one Tab stop, Esc closes the tooltip. Needs `gridSemantics` |
+| `tooltipDialog` | The tooltip is a dialog: focus moves to its buttons, arrow keys / Home / End move between them |
+| `visibleRestrictionReason` | A line under a blocked Select button that says why it is blocked |
+| `landmarksAndSkipLink` | Region landmark with a hidden heading, skip link, deck selector as a switch |
+| `liveAnnouncer` | Screen reader messages on select, unselect and jump to a seat |
+| `defaultColorTheme` | Seat fills from the AA palette where neither `colorTheme` nor the seat data sets a colour |
+| `alternativeView` | `'grid'` (default), `'list'` or `'auto'`. Not changed by `enabled`. The top-level `config.alternativeView` is deprecated |
+
+With all flags off the map has no grid roles or `aria-*` attributes on seats, and seats are not Tab stops.
 
 ### What's built in
 
-- **Full keyboard navigation** — Arrow keys, Home/End (row), Ctrl+Home / Ctrl+End (whole map), PageUp/PageDown (±5
+- **Full keyboard navigation** (`keyboardNavigation`) — Arrow keys, Home/End (row), Ctrl+Home / Ctrl+End (whole deck), PageUp/PageDown (±5
   rows), Ctrl+Arrow (skim — jump only between interactable seats), Enter / Space (activate), Esc (close tooltip).
-- **Roving tabindex** — exactly one Tab stop into each deck-grid; subsequent navigation is by arrow keys.
-- **ARIA semantics** — `role="region"` landmark around the widget; per-deck `role="grid"` with `aria-rowcount` /
+- **Roving tabindex** (`keyboardNavigation`) — exactly one Tab stop into each deck-grid; subsequent navigation is by arrow keys.
+- **ARIA semantics** (`gridSemantics`) — per-deck `role="grid"` with `aria-rowcount` /
   `aria-colcount`; each `role="row"` carries `aria-rowindex`; each `role="gridcell"` carries `aria-rowindex` /
-  `aria-colindex` and an `aria-label` built from `utils/a11y.ts` (`"14C, aisle, extra legroom, available, €12"`).
+  `aria-colindex` and an `aria-label` built from `utils/a11y.ts` (`"14C, aisle, extra legroom, available"`).
   Unavailable seats use `aria-disabled="true"` rather than the HTML `disabled` attribute so they remain focusable
   and discoverable by screen readers.
-- **Live announcements** via `@angular/cdk/a11y` `LiveAnnouncer` (politeness `polite`) on seat select, unselect,
-  jump-to-seat and restricted-select attempts. All strings are localised through `LOCALES_MAP`.
-- **Tooltip** is a non-modal `role="dialog"` with `aria-labelledby` / `aria-describedby`, auto-focus on the primary
-  action, Esc to close, and focus restoration to the trigger seat. The `sidePanel` variant is an inline
+- **Live announcements** (`liveAnnouncer`) via `@angular/cdk/a11y` `LiveAnnouncer` (politeness `polite`) on seat select, unselect
+  and jump-to-seat. The strings are localised through `LOCALES_MAP`, except "not found" after a jump to an unknown seat.
+- **Tooltip** (`tooltipDialog`) is a non-modal `role="dialog"` (`aria-modal="false"`) with the seat title in `aria-label` and
+  auto-focus on the last enabled button (Select / Unselect, or Cancel when Select is blocked). With `keyboardNavigation`
+  Esc closes it and focus returns to the seat. The hover tooltip has no buttons and is not a dialog. The `sidePanel` variant is an inline
   `role="region"` (not a dialog).
 - **Deck selector** is one toggle for any number of decks (each click opens the next deck); with
   `wcag.landmarksAndSkipLink` it is a `role="switch"` with `aria-checked`, a Tab stop and Enter / Space.
-- **Alternative semantic `<table>` view** (`config.alternativeView: 'grid' | 'list' | 'auto'`, default `'grid'`)
-  for narrow viewports or linear navigation; `'auto'` switches via `matchMedia('(max-width: 480px)')`. This view
-  closes WCAG 2.5.8 Target Size by giving every seat a 44×44 row/cell footprint regardless of cabin density.
+- **Alternative semantic `<table>` view** (`config.wcag.alternativeView: 'grid' | 'list' | 'auto'`, default `'grid'`)
+  for narrow viewports or linear navigation; `'auto'` switches via `matchMedia('(max-width: 480px)')` and shows
+  a "View as list" / "View as map" button. This view helps with WCAG 2.5.8 Target Size: its buttons do not shrink with the
+  cabin density.
   The list keeps `config.width` (never wider than its parent) and drops Features, Position and Cabin, in this order,
   when it gets narrow.
-- **WCAG-AA-compliant default color theme** — `DEFAULT_COLOR_THEME` (in `constants.ts`) guarantees ≥4.5:1 text
-  contrast and ≥3:1 UI / non-text contrast against the seat fills. Consumers passing their own `colorTheme` are
-  responsible for their own contrast budget.
-- **`prefers-reduced-motion`** is respected on the smooth-scroll used by `seatJumpTo`, on seat-hover transitions,
-  and on the deck-selector rotation.
+- **AA colour palette** — `WCAG_COLOR_THEME` has ≥4.5:1 text contrast between seat labels and seat fills. To get all of it,
+  pass it as the theme: `colorTheme: WCAG_COLOR_THEME`. The `defaultColorTheme` flag changes only the seat fills and borders,
+  the seat label stays white, so set `colorTheme.seatLabelColor` too. The default palette (`DEFAULT_COLOR_THEME`) does not
+  meet AA contrast. Consumers passing their own `colorTheme` are responsible for their own contrast budget.
+- **`prefers-reduced-motion`** is respected on the smooth-scroll used by `seatJumpTo`, on the seat-hover effect
+  and on the loading spinner.
 - **`forced-colors` (Windows High Contrast)** is supported via explicit CSS — focus rings, seat borders and the
   unavailable cross survive the SVG-fill normalisation through `@media (forced-colors: active)` rules.
 
@@ -1042,13 +1135,13 @@ At minimum a custom `JetsSeat` override must:
         [attr.aria-disabled]="ariaDisabled"
         [attr.tabindex]="rovingTabindex"
         [attr.aria-colindex]="colIndex"
-        [attr.data-seat-number]="seat.label">…</button>
+        [attr.aria-rowindex]="rowIndex"
+        [attr.data-seat-number]="data.number">…</button>
 ```
 
-A custom `JetsTooltip` must keep `role="dialog"`, an accessible name (`aria-labelledby` or `aria-label`), Esc-to-
-close, and must restore focus to the trigger element on close. A custom `JetsTooltipView` may render any markup
-but should not strip `aria-describedby` targets or the visible seat-restriction reason emitted by the host
-container.
+A custom `JetsTooltip` or `JetsTooltipView` with `showActions: true` must have `role="dialog"`, an accessible name
+(`aria-labelledby` or `aria-label`), focus on its main button when it opens, and a visible reason when Select is blocked.
+With `keyboardNavigation` the library closes it on Esc and returns focus to the seat after `onTooltipClose()`.
 
 ### Testing your integration
 
@@ -1072,6 +1165,8 @@ responsibility — they are flagged as *Host responsibility* in `docs/ACR.md`:
 
 - **1.4.2 Audio Control** — the library has no audio.
 - **2.4.2 Page Titled** — the host owns `<title>`.
+- **2.4.11 Focus Not Obscured** — with sticky headers / footers on the page, the host adds `scroll-margin` to keep the
+  focused seat visible.
 - **3.1.1 Language of Page** — the host owns `<html lang>`.
 - **3.1.2 Language of Parts** — only the host knows when a region is in a different language.
 - **3.3.7 Redundant Entry** — applies to multi-step host flows (passenger forms, checkout), not the seat-grid.
@@ -1083,7 +1178,7 @@ responsibility — they are flagged as *Host responsibility* in `docs/ACR.md`:
 
 ## Testing
 
-The library is covered by ~226 unit tests run with **Vitest** through the official Angular 21 builder
+The library is covered by more than 800 unit tests run with **Vitest** through the official Angular 21 builder
 `@angular/build:unit-test`. Vitest is API-compatible with Jest (`vi.fn` / `vi.mock` ↔ `jest.fn` / `jest.mock`) and is
 the recommended runner for Angular 21+ — `jest-preset-angular` does not yet support this Angular version.
 
@@ -1108,7 +1203,7 @@ npm test -- --coverage
 
 ### What's covered
 
-- Main component `JetsSeatMapComponent`: rendering, prop variations, all 17 `@Output`s, `seatJumpTo` change tracking,
+- Main component `JetsSeatMapComponent`: rendering, prop variations, all 18 `@Output`s, `seatJumpTo` change tracking,
   `componentOverrides`, error paths, multi-deck behaviour.
 - All sub-components (`JetsDeck`, `JetsRow`, `JetsSeat`, `JetsTooltip`, `JetsWing`, `JetsNose`, `JetsTail`,
   `JetsPlaneBody`, `JetsBulk`, `JetsDeckSelector`, `JetsDeckSeparator`, `JetsDeckExit`, `JetsNotInit`, `JetsNoData`) —
@@ -1120,10 +1215,11 @@ npm test -- --coverage
 
 ## Continuous integration
 
-CI runs on every push and pull request via `.github/workflows/ci.yml`:
+CI runs on pushes and pull requests to the main branches via `.github/workflows/ci.yml`:
 
 - **test** job — `npm ci` + `npm test`.
 - **build** job — `npm run build:lib` + `ng build seatmap-demo`.
+- **e2e** job — Playwright tests on the demo app.
 
 Supply-chain and code-quality checks:
 
