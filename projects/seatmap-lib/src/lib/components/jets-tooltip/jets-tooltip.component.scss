@@ -103,6 +103,38 @@
   }
 }
 
+// Hover tooltip only: an invisible strip over the gap between the seat and the
+// tooltip, so the tooltip stays open while the cursor moves to it. In the React
+// lib the arrow covers this gap the same way. 1px longer than the gap, because
+// of rounding.
+.jets-tooltip--hover::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: var(--arrow-left, 50%);
+  width: 32px;
+  height: 15px;
+  transform: translateX(-50%);
+}
+
+.jets-tooltip--hover.jets-tooltip--below::before {
+  top: auto;
+  bottom: 100%;
+}
+
+// Right of the seat there is no gap; left of it the gap is 8px.
+.jets-tooltip--hover.jets-tooltip--horizontal::before {
+  top: var(--arrow-top, 50%);
+  left: 100%;
+  width: 11px;
+  height: 32px;
+  transform: translateY(-50%);
+}
+
+.jets-tooltip--hover.jets-tooltip--horizontal:not(.jets-tooltip--to-left)::before {
+  display: none;
+}
+
 .jets-tooltip--body {
   display: flex;
   flex-direction: column;

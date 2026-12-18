@@ -73,6 +73,7 @@ let _tooltipDialogUid = 0;
         [class.jets-tooltip--below]="!sidePanel && data.openBelow && !data.horizontal"
         [class.jets-tooltip--side-panel]="sidePanel"
         [class.jets-tooltip--horizontal]="data.horizontal"
+        [class.jets-tooltip--hover]="!showActions && !sidePanel"
         [attr.role]="sidePanel ? 'region' : dialogMode ? 'dialog' : null"
         [attr.aria-modal]="!sidePanel && dialogMode ? 'false' : null"
         [attr.aria-label]="!sidePanel && dialogMode ? dialogLabel : null"
