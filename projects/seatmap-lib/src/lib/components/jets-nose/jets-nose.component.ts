@@ -10,7 +10,16 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
   standalone: true,
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: ` <div class="jets-nose" aria-hidden="true" [style.width.px]="width" [style.transform]="noseTransform || null" [innerHTML]="svgContent"></div> `,
+  template: `
+    <div
+      class="jets-nose"
+      [class.jets-nose--ltr]="horizontal && !rightToLeft"
+      aria-hidden="true"
+      [style.width.px]="width"
+      [style.transform]="noseTransform || null"
+      [innerHTML]="svgContent"
+    ></div>
+  `,
   styles: [
     `
       .jets-nose {
@@ -25,6 +34,13 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
           display: block;
         }
       }
+
+      /* Horizontal left to right: the nose overlaps the fuselage by 2px only, else a thin
+         line of the page shows at the join. Both margins together stay -16px. */
+      .jets-nose--ltr {
+        margin-bottom: -2px;
+        margin-top: -14px;
+      }
     `,
   ],
 })
@@ -35,9 +51,9 @@ export class JetsNoseComponent implements OnChanges {
   /** Display scale (mirrors React's `params.scale`); pre-multiplies the SVG
    *  outline so the nose contour matches the CSS body border thickness. */
   @Input() displayScale = 1;
-  /** Horizontal cabin layout (whole map is rotated 90deg by the parent). */
+  /** Horizontal cabin layout (the parent turns the whole map). */
   @Input() horizontal = false;
-  /** RTL flips the nose direction in horizontal mode (mirrors React). */
+  /** Cabin direction in horizontal mode (mirrors React). */
   @Input() rightToLeft = false;
 
   svgContent: SafeHtml = '';
@@ -51,14 +67,10 @@ export class JetsNoseComponent implements OnChanges {
    *  shows at the join. Mirrors React `Nose/index.js` `distanceFromBorder`. */
   private static readonly OUTLINE_INSET = 1.5;
 
-  /** Transform for the nose div:
-   *  - `scale()` closes the nose↔fuselage join (outline-inset compensation);
-   *  - `rotate(180deg)` in horizontal LTR so the nose points the React way. */
+  /** Closes the nose-fuselage join (outline-inset compensation). */
   get noseTransform(): string {
-    const rotation = this.horizontal && !this.rightToLeft ? 'rotate(180deg)' : '';
     const scale = this._fuselageJoinScale();
-    const scalePart = scale !== 1 ? `scale(${scale})` : '';
-    return [rotation, scalePart].filter(Boolean).join(' ');
+    return scale !== 1 ? `scale(${scale})` : '';
   }
 
   /**

@@ -52,28 +52,36 @@ describe('JetsNoseComponent', () => {
     expect(html).toContain('stroke-width:18');
   });
 
-  // Horizontal nose direction — mirrors React Nose/index.js:41
-  //   transform = isHorizontal && !rightToLeft ? 'rotate(180deg)' : ''
   const noseEl = () => fixture.nativeElement.querySelector('.jets-nose') as HTMLElement;
 
-  it('does not rotate the nose in vertical mode', () => {
-    fixture.componentRef.setInput('horizontal', false);
-    fixture.detectChanges();
-    expect(noseEl().style.transform).not.toContain('rotate');
-  });
-
-  it('rotates the nose 180deg in horizontal LTR mode (nose flips to point left)', () => {
+  it('has its own overlap with the fuselage in horizontal left to right only', () => {
     fixture.componentRef.setInput('horizontal', true);
-    fixture.componentRef.setInput('rightToLeft', false);
     fixture.detectChanges();
-    expect(noseEl().style.transform).toContain('rotate(180deg)');
-  });
+    expect(noseEl().classList).toContain('jets-nose--ltr');
 
-  it('does not rotate the nose in horizontal RTL mode', () => {
-    fixture.componentRef.setInput('horizontal', true);
     fixture.componentRef.setInput('rightToLeft', true);
     fixture.detectChanges();
-    expect(noseEl().style.transform).not.toContain('rotate');
+    expect(noseEl().classList).not.toContain('jets-nose--ltr');
+
+    fixture.componentRef.setInput('horizontal', false);
+    fixture.componentRef.setInput('rightToLeft', false);
+    fixture.detectChanges();
+    expect(noseEl().classList).not.toContain('jets-nose--ltr');
+  });
+
+  it('leaves no gap at the fuselage in horizontal left to right and keeps the map size', () => {
+    const margins = () => {
+      const style = getComputedStyle(noseEl());
+      return { top: parseFloat(style.marginTop) || 0, bottom: parseFloat(style.marginBottom) || 0 };
+    };
+    fixture.detectChanges();
+    const vertical = margins();
+
+    fixture.componentRef.setInput('horizontal', true);
+    fixture.detectChanges();
+    const horizontal = margins();
+    expect(horizontal.bottom).toBeLessThan(0);
+    expect(horizontal.top + horizontal.bottom).toBe(vertical.top + vertical.bottom);
   });
 
   // Fuselage-join compensation: the nose is scaled up slightly so its outline

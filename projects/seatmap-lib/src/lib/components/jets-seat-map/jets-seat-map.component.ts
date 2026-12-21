@@ -141,7 +141,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
 
   @ViewChild('mapContainer') mapContainer!: ElementRef<HTMLElement>;
   private readonly hostEl: ElementRef<HTMLElement> = inject(ElementRef);
-  /** Inner wrapper that carries the horizontal `rotate(90deg)`; the cabin
+  /** Inner wrapper that carries the horizontal rotation; the cabin
    *  content lives here while the tooltip stays in the un-rotated container. */
   @ViewChild('rotor') rotor?: ElementRef<HTMLElement>;
 
@@ -280,11 +280,12 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * CSS transform for the horizontal rotor: rotate 90deg then lift by its own
-   * height so the rotated cabin sits at the container's top-left. Angular bakes
-   * the display scale into the deck rendering (not a wrapper zoom), so the
-   * offset is a plain `translateY(-100%)` for both scale types — unlike React,
-   * whose ZOOM wrapper needs `-100/scale%`.
+   * CSS transform for the horizontal rotor: one quarter turn, then a shift by
+   * its own size so the rotated cabin sits at the container's top-left. Left to
+   * right turns -90deg (nose on the left), right to left 90deg. Keep it to this
+   * one rotation: with a second one on the fuselage, Chrome blurs the whole
+   * cabin on screens with a pixel ratio of 1. The display scale is baked into
+   * the deck rendering, so the shift is a plain -100% for both scale types.
    */
   get mapTransform(): string {
     if (!this.resolvedConfig.horizontal) return '';
@@ -295,7 +296,8 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
     const tx = this.horizontalOffsetX || 0;
     const ty = this.horizontalOffsetY || 0;
     const lead = tx || ty ? `translate(${tx}px, ${ty}px) ` : '';
-    return `${lead}rotate(90deg) translateY(-100%)`;
+    const turn = this.isHorizontalLtr ? 'rotate(-90deg) translateX(-100%)' : 'rotate(90deg) translateY(-100%)';
+    return `${lead}${turn}`;
   }
 
   /** CSS transform-origin for horizontal layout */
@@ -466,7 +468,7 @@ export class JetsSeatMapComponent implements OnInit, OnChanges, OnDestroy {
       return [this.content[this.activeDeckIndex]].filter(Boolean);
     }
     // Stacked multi-deck: reverse the order in horizontal LTR so the decks read
-    // correctly after the rotor's 90deg rotation (mirrors React decks.reverse()).
+    // correctly after the rotation (mirrors React decks.reverse()).
     if (this.isHorizontalLtr && this.content.length > 1) {
       return [...this.content].reverse();
     }

@@ -83,6 +83,29 @@ describe('JetsRowComponent', () => {
     expect(leaveSpy).toHaveBeenCalledWith(payload);
   });
 
+  describe('vertical position', () => {
+    /** Margin of the row host at scale 0.5. */
+    function hostMargin(topOffset?: number): string {
+      component.row = { ...makeRow(), topOffset };
+      component.scale = 0.5;
+      component.prevRowTopOffset = 0;
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).style.marginTop;
+    }
+
+    it('should move a first row with a negative offset up', () => {
+      expect(hostMargin(-112)).toBe('-56px');
+    });
+
+    it('should not move a first row at 0', () => {
+      expect(hostMargin(0)).toBe('0px');
+    });
+
+    it('should set no margin without an offset', () => {
+      expect(hostMargin()).toBe('');
+    });
+  });
+
   describe('ARIA row host (commit 6)', () => {
     // These attributes exist only with config.wcag.gridSemantics on.
     beforeEach(() => {
