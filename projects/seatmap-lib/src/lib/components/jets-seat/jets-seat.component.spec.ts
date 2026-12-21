@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { JetsSeatComponent } from './jets-seat.component';
 import { IColorTheme, ISeatData } from '../../types';
@@ -839,6 +839,38 @@ describe('JetsSeatComponent', () => {
 
     it('fills an available seat with its availability colour', () => {
       expect(resolve({}).fillColor).toBe('#00ff00');
+    });
+  });
+
+  describe('Host page styles', () => {
+    let hostStyle: HTMLStyleElement;
+
+    function setHostStyle(css: string): void {
+      hostStyle = document.createElement('style');
+      hostStyle.textContent = css;
+      document.head.appendChild(hostStyle);
+    }
+
+    afterEach(() => hostStyle.remove());
+
+    it('should not take the line height of the page for the seat number', () => {
+      setHostStyle('body { line-height: 2; }');
+      component.data = makeSeat();
+      fixture.detectChanges();
+
+      const numberEl = fixture.nativeElement.querySelector('.jets-seat__number');
+      expect(getComputedStyle(document.body).lineHeight).toBe('2');
+      expect(getComputedStyle(numberEl).lineHeight).toBe('normal');
+    });
+
+    it('should keep the cross centered when the page sets svg to display: block', () => {
+      setHostStyle('svg { display: block; }');
+      component.data = makeSeat({ status: ENTITY_STATUS_MAP.unavailable });
+      component.colorTheme = { seatUnavailableCrossColor: '#888888' } as IColorTheme;
+      fixture.detectChanges();
+
+      const crossSvg = fixture.nativeElement.querySelector('.jets-seat__cross svg');
+      expect(getComputedStyle(crossSvg).display).toBe('inline');
     });
   });
 });
