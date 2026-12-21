@@ -35,10 +35,11 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
         }
       }
 
-      /* Horizontal left to right: the nose does not overlap the fuselage. */
+      /* Horizontal left to right: the nose overlaps the fuselage by 2px only, else a thin
+         line of the page shows at the join. Both margins together stay -16px. */
       .jets-nose--ltr {
-        margin-bottom: 0;
-        margin-top: -16px;
+        margin-bottom: -2px;
+        margin-top: -14px;
       }
     `,
   ],
