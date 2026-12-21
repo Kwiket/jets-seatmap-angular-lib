@@ -54,7 +54,7 @@ describe('JetsNoseComponent', () => {
 
   const noseEl = () => fixture.nativeElement.querySelector('.jets-nose') as HTMLElement;
 
-  it('does not overlap the fuselage in horizontal left to right only', () => {
+  it('has its own overlap with the fuselage in horizontal left to right only', () => {
     fixture.componentRef.setInput('horizontal', true);
     fixture.detectChanges();
     expect(noseEl().classList).toContain('jets-nose--ltr');
@@ -67,6 +67,21 @@ describe('JetsNoseComponent', () => {
     fixture.componentRef.setInput('rightToLeft', false);
     fixture.detectChanges();
     expect(noseEl().classList).not.toContain('jets-nose--ltr');
+  });
+
+  it('leaves no gap at the fuselage in horizontal left to right and keeps the map size', () => {
+    const margins = () => {
+      const style = getComputedStyle(noseEl());
+      return { top: parseFloat(style.marginTop) || 0, bottom: parseFloat(style.marginBottom) || 0 };
+    };
+    fixture.detectChanges();
+    const vertical = margins();
+
+    fixture.componentRef.setInput('horizontal', true);
+    fixture.detectChanges();
+    const horizontal = margins();
+    expect(horizontal.bottom).toBeLessThan(0);
+    expect(horizontal.top + horizontal.bottom).toBe(vertical.top + vertical.bottom);
   });
 
   // Fuselage-join compensation: the nose is scaled up slightly so its outline
