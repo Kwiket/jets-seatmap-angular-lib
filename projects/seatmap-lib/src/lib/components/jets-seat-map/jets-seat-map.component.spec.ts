@@ -315,11 +315,12 @@ describe('JetsSeatMapComponent', () => {
       expect(component.activeDeckIndex).toBe(1);
     });
 
-    it('should apply horizontal transform when config.horizontal is true', () => {
+    it('should turn the horizontal map once: -90deg left to right, 90deg right to left', () => {
       component.config = makeConfig({ horizontal: true });
-      fixture.detectChanges();
+      expect(component.mapTransform).toBe('rotate(-90deg) translateX(-100%)');
 
-      expect(component.mapTransform).toContain('rotate(90deg)');
+      component.config = makeConfig({ horizontal: true, rightToLeft: true });
+      expect(component.mapTransform).toBe('rotate(90deg) translateY(-100%)');
     });
 
     it('should not mirror seat layout when config.rightToLeft is true', () => {

@@ -42,28 +42,21 @@ describe('JetsTailComponent', () => {
     expect(html).toContain('stroke-width:18');
   });
 
-  // Horizontal tail direction — mirrors React Tail/index.js:55
-  //   transform = isHorizontal && !rightToLeft ? 'rotate(180deg)' : ''
   const tailEl = () => fixture.nativeElement.querySelector('.jets-tail') as HTMLElement;
 
-  it('does not rotate the tail in vertical mode', () => {
-    fixture.componentRef.setInput('horizontal', false);
-    fixture.detectChanges();
-    expect(tailEl().style.transform).not.toContain('rotate');
-  });
-
-  it('rotates the tail 180deg in horizontal LTR mode', () => {
+  it('does not overlap the fuselage in horizontal left to right only', () => {
     fixture.componentRef.setInput('horizontal', true);
-    fixture.componentRef.setInput('rightToLeft', false);
     fixture.detectChanges();
-    expect(tailEl().style.transform).toContain('rotate(180deg)');
-  });
+    expect(tailEl().classList).toContain('jets-tail--ltr');
 
-  it('does not rotate the tail in horizontal RTL mode', () => {
-    fixture.componentRef.setInput('horizontal', true);
     fixture.componentRef.setInput('rightToLeft', true);
     fixture.detectChanges();
-    expect(tailEl().style.transform).not.toContain('rotate');
+    expect(tailEl().classList).not.toContain('jets-tail--ltr');
+
+    fixture.componentRef.setInput('horizontal', false);
+    fixture.componentRef.setInput('rightToLeft', false);
+    fixture.detectChanges();
+    expect(tailEl().classList).not.toContain('jets-tail--ltr');
   });
 
   it('scales the tail up to close the fuselage join', () => {

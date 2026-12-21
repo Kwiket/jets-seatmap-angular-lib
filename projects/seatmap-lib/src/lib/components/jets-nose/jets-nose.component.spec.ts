@@ -52,28 +52,21 @@ describe('JetsNoseComponent', () => {
     expect(html).toContain('stroke-width:18');
   });
 
-  // Horizontal nose direction — mirrors React Nose/index.js:41
-  //   transform = isHorizontal && !rightToLeft ? 'rotate(180deg)' : ''
   const noseEl = () => fixture.nativeElement.querySelector('.jets-nose') as HTMLElement;
 
-  it('does not rotate the nose in vertical mode', () => {
-    fixture.componentRef.setInput('horizontal', false);
-    fixture.detectChanges();
-    expect(noseEl().style.transform).not.toContain('rotate');
-  });
-
-  it('rotates the nose 180deg in horizontal LTR mode (nose flips to point left)', () => {
+  it('does not overlap the fuselage in horizontal left to right only', () => {
     fixture.componentRef.setInput('horizontal', true);
-    fixture.componentRef.setInput('rightToLeft', false);
     fixture.detectChanges();
-    expect(noseEl().style.transform).toContain('rotate(180deg)');
-  });
+    expect(noseEl().classList).toContain('jets-nose--ltr');
 
-  it('does not rotate the nose in horizontal RTL mode', () => {
-    fixture.componentRef.setInput('horizontal', true);
     fixture.componentRef.setInput('rightToLeft', true);
     fixture.detectChanges();
-    expect(noseEl().style.transform).not.toContain('rotate');
+    expect(noseEl().classList).not.toContain('jets-nose--ltr');
+
+    fixture.componentRef.setInput('horizontal', false);
+    fixture.componentRef.setInput('rightToLeft', false);
+    fixture.detectChanges();
+    expect(noseEl().classList).not.toContain('jets-nose--ltr');
   });
 
   // Fuselage-join compensation: the nose is scaled up slightly so its outline
