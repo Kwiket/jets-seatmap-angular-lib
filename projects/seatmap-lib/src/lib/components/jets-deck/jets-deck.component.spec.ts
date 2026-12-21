@@ -120,6 +120,17 @@ describe('JetsDeckComponent', () => {
     });
   });
 
+  it('should place the rows when the first offset is negative and larger than the row height', () => {
+    // Rows are 100 high: the first one starts at -350, the second one 100 below its end.
+    component.deck.rows[0].topOffset = -350;
+    component.deck.rows[1].topOffset = -150;
+    fixture.detectChanges();
+    const hosts = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('sm-jets-row'));
+    expect(hosts.map(host => host.style.marginTop)).toEqual(['-350px', '100px']);
+    // A margin inside the host could not move the next row by more than the row height.
+    expect(hosts.map(host => host.querySelector<HTMLElement>('.jets-row')!.style.marginTop)).toEqual(['', '']);
+  });
+
   it('should re-emit seat events upward', () => {
     fixture.detectChanges();
     const clickSpy = vi.fn();

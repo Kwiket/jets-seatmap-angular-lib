@@ -30,9 +30,11 @@ interface ISeatA11y {
     // Grid roles only with config.wcag.gridSemantics (same as the React lib).
     '[attr.role]': "gridSemantics ? 'row' : null",
     '[attr.aria-rowindex]': 'gridSemantics ? (rowIndex ?? null) : null',
+    // On the host: a negative margin inside it moves the next rows by the row height at most.
+    '[style.margin-top.px]': 'rowMarginTop',
   },
   template: `
-    <div class="jets-row" [class.jets-row--has-offset]="row.topOffset != null" [style.margin-top.px]="rowMarginTop">
+    <div class="jets-row" [class.jets-row--has-offset]="row.topOffset != null">
       <div class="jets-row__seats">
         @for (seat of row.seats; track seat.id; let i = $index) {
           @let a11y = seatA11y[i];
@@ -188,7 +190,6 @@ export class JetsRowComponent implements OnChanges {
   get rowMarginTop(): number | null {
     if (this.row.topOffset == null || this.prevRowTopOffset == null) return null;
     const diff = (this.row.topOffset - this.prevRowTopOffset) * this.scale;
-    if (diff <= 0 && this.prevRowHeight <= 0) return null;
     return Math.round(diff - this.prevRowHeight);
   }
 }
