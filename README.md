@@ -991,6 +991,21 @@ npm test -- --coverage
 - `JetsSeatMapApiService`: HTTP request shape, authorization scheme, `apiMetadata`, 401 retry, array response merging.
 - `JetsSeatMapService` and `JetsSeatMapPreparerService`: data preparation and selection logic.
 
+### Accessibility tests
+
+The library ships two complementary a11y test layers (added in the WCAG 2.2 refit):
+
+```bash
+# Unit-level a11y assertions (jest-axe through Vitest)
+npm run test:a11y
+
+# End-to-end a11y assertions (@axe-core/playwright + keyboard scenarios)
+npm run e2e:a11y
+```
+
+CI fails on any new axe violations. The keyboard suite covers Tab-into-grid, arrow navigation, Esc-closes-
+tooltip, focus-restoration, disabled-seat-is-focusable-but-Enter-noop, and skim mode.
+
 &nbsp;
 
 ## Continuous integration
