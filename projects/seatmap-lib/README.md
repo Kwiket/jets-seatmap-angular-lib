@@ -12,62 +12,114 @@ framework conventions differ (`@Input()` / `@Output()` instead of props/callback
 
 &nbsp;
 
+## Contents
+
+- [Seatmap integration and communication](#seatmap-integration-and-communication)
+  - [Requirements](#requirements)
+  - [Installation](#installation)
+    - [npm version](#npm-version)
+  - [Quick start](#quick-start)
+  - [Integration](#integration)
+  - [Properties](#properties)
+    - [ Flight](#-flight)
+    - [ Availability](#-availability)
+    - [ Passengers](#-passengers)
+    - [ Config](#-config)
+    - [ seatJumpTo](#-seatjumpto)
+    - [ currentDeckIndex](#-currentdeckindex)
+    - [ seatMapInited](#-seatmapinited)
+    - [ layoutUpdated](#-layoutupdated)
+    - [ tooltipRequested](#-tooltiprequested)
+    - [ seatSelected](#-seatselected)
+    - [ seatUnselected](#-seatunselected)
+    - [ seatMouseLeave](#-seatmouseleave)
+    - [ seatMouseClick](#-seatmouseclick)
+    - [ availabilityApplied](#-availabilityapplied)
+    - [Angular-only extensions](#angular-only-extensions)
+  - [Advanced: Overriding Components](#advanced-overriding-components)
+  - [Accessibility](#accessibility)
+  - [Self-hosted version](#self-hosted-version)
+
+&nbsp;
+
+## Requirements
+
+- Angular 21 (`^21.2.0`)
+- `@angular/cdk` 21
+- `@angular/forms`, the same version as your `@angular/core`. An app made with `ng new` already has it.
+- `apiUrl`, `apiAppId` and `apiKey` for the seatmap API
+
+&nbsp;
+
 ## Installation
 
 There are 2 ways to install the lib:
 
 - using npm [version](https://www.npmjs.com/package/@seatmaps.com/angular-lib)
-- using a self-hosted version
+- using a [self-hosted version](#self-hosted-version)
 
 ### npm version
 
 ```bash
-npm install @seatmaps.com/angular-lib
+npm install @seatmaps.com/angular-lib @angular/cdk@21
 ```
 
-### Self-hosted version
+&nbsp;
 
-Clone this repository and install dependencies:
+## Quick start
 
-```bash
-npm install
+A complete component for a new app (`src/app/app.ts`). Put in your API access and the seatmap renders:
+
+```typescript
+import { Component } from '@angular/core';
+import { JetsSeatMapComponent, IConfig, IFlight, IPassenger, TSeatAvailability } from '@seatmaps.com/angular-lib';
+
+@Component({
+  selector: 'app-root',
+  imports: [JetsSeatMapComponent],
+  template: `
+    <sm-jets-seat-map
+      [flight]="flight"
+      [config]="config"
+      [passengers]="passengers"
+      [availability]="availability"
+      (seatSelected)="onSeatSelected($event)"
+    />
+  `,
+})
+export class App {
+  flight: IFlight = {
+    id: '1',
+    airlineCode: 'LH',
+    flightNo: '714',
+    // must be a future date on which the flight operates; here: a week from today
+    departureDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    departure: 'MUC',
+    arrival: 'HND',
+    cabinClass: 'E',
+  };
+
+  config: IConfig = {
+    width: 400,
+    lang: 'EN',
+    apiUrl: 'PROVIDED_API_URL',
+    apiAppId: 'PROVIDED_APP_ID',
+    apiKey: 'PROVIDED_API_KEY',
+  };
+
+  passengers: IPassenger[] = [{ id: '1', passengerType: 'ADT', passengerLabel: 'Alex' }];
+
+  // '*' = every seat is available at this price
+  availability: TSeatAvailability = [{ label: '*', price: 33, currency: 'USD' }];
+
+  onSeatSelected(passengers: IPassenger[]): void {
+    console.log('Selected seat:', passengers[0].seat?.seatLabel);
+  }
+}
 ```
 
-Create a gitignored `.env.local` at the repo root with your sandbox credentials, then run the dev demo:
-
-```bash
-API_URL=https://sandbox.quicket.io/api/v1
-API_APP_ID=your_app_id
-API_KEY=your_api_key
-```
-
-```bash
-npm start
-```
-
-By default, you will see a loading bar — just input your flight parameters and the seatmap will render.
-
-Now, you can customize the source code of the library and apply your CSS styles.
-
-Before use, you have to build the lib:
-
-```bash
-npm run build:lib
-```
-
-After that, you can publish the library to a new or already existing GitHub repository, or publish it to your NPM account.
-
-To connect the library to a project, run:
-
-```bash
-npm install name-of-your-lib-variation
-```
-
-or include this string into your `package.json` dependencies if you use the GitHub repo:
-
-```json
-"@seatmaps.com/angular-lib": "git+ssh://git@github.com/path-to-your-repo.git#branch"
-```
+Click a seat, then Select in the tooltip. All inputs and events are in [Integration](#integration) and
+[Properties](#properties).
 
 &nbsp;
 
@@ -134,32 +186,6 @@ If you prefer `NgModule`-style consumption, `JetsSeatMapModule` is also exported
 &nbsp;
 
 ## Properties
-
-- [Seatmap integration and communication](#seatmap-integration-and-communication)
-  - [Installation](#installation)
-    - [npm version](#npm-version)
-    - [Self-hosted version](#self-hosted-version)
-  - [Integration](#integration)
-  - [Properties](#properties)
-    - [ Flight](#-flight)
-    - [ Availability](#-availability)
-    - [ Passengers](#-passengers)
-    - [ Config](#-config)
-    - [ seatJumpTo](#-seatjumpto)
-    - [ currentDeckIndex](#-currentdeckindex)
-    - [ seatMapInited](#-seatmapinited)
-    - [ layoutUpdated](#-layoutupdated)
-    - [ tooltipRequested](#-tooltiprequested)
-    - [ seatSelected](#-seatselected)
-    - [ seatUnselected](#-seatunselected)
-    - [ seatMouseLeave](#-seatmouseleave)
-    - [ seatMouseClick](#-seatmouseclick)
-    - [ availabilityApplied](#-availabilityapplied)
-    - [Angular-only extensions](#angular-only-extensions)
-  - [Advanced: Overriding Components](#advanced-overriding-components)
-  - [Accessibility](#accessibility)
-  - [Testing](#testing)
-  - [Continuous integration](#continuous-integration)
 
 The `flight` and `config` inputs are required.
 
@@ -485,6 +511,7 @@ Full `config`:
     seatStrokeWidth: 1,
     seatArmrestColor: '#cccccc',
     notAvailableSeatsColor: 'lightgray',
+    seatUnavailableCrossColor: '#888888',   // draws a cross on unavailable seats; not set = no cross
 
     bulkBaseColor: 'dimgrey',
     bulkCutColor: 'lightgrey',
@@ -1060,7 +1087,7 @@ etc.), and your component sets its own position from `data.top`, `data.left` and
 ## Accessibility
 
 The accessibility features are **opt-in** via `config.wcag`. With them the seat-grid widget targets WCAG 2.2 Level AA; the
-criteria it meets only in part are listed in [`docs/ACR.md`](../../docs/ACR.md). The host page remains responsible for
+criteria it meets only in part are listed in [`docs/ACR.md`](https://github.com/Kwiket/jets-seatmap-angular-lib/blob/main/docs/ACR.md). The host page remains responsible for
 page-title / language / authentication concerns.
 
 ### Settings
@@ -1122,7 +1149,7 @@ With all flags off the map has no grid roles or `aria-*` attributes on seats, an
 When the host swaps `JetsSeat`, `JetsTooltip` or `JetsTooltipView` via `config.componentOverrides`, the override
 component inherits responsibility for the ARIA contract the default implementation provides. The library cannot
 enforce these at compile time, so a custom `JetsSeat` that ships without them will silently regress the WCAG
-conformance recorded in [`docs/ACR.md`](../../docs/ACR.md) (see the *Override Responsibility* appendix for the
+conformance recorded in [`docs/ACR.md`](https://github.com/Kwiket/jets-seatmap-angular-lib/blob/main/docs/ACR.md) (see the *Override Responsibility* appendix for the
 full per-component checklist).
 
 At minimum a custom `JetsSeat` override must:
@@ -1143,21 +1170,6 @@ A custom `JetsTooltip` or `JetsTooltipView` with `showActions: true` must have `
 (`aria-labelledby` or `aria-label`), focus on its main button when it opens, and a visible reason when Select is blocked.
 With `keyboardNavigation` the library closes it on Esc and returns focus to the seat after `onTooltipClose()`.
 
-### Testing your integration
-
-The library ships two complementary a11y test layers (added in the WCAG 2.2 refit):
-
-```bash
-# Unit-level a11y assertions (jest-axe through Vitest)
-npm run test:a11y
-
-# End-to-end a11y assertions (@axe-core/playwright + keyboard scenarios)
-npm run e2e:a11y
-```
-
-CI fails on any new axe violations. The keyboard suite covers Tab-into-grid, arrow navigation, Esc-closes-
-tooltip, focus-restoration, disabled-seat-is-focusable-but-Enter-noop, and skim mode.
-
 ### Known host responsibilities (out of scope)
 
 The following success criteria cannot be satisfied by a re-usable component and remain the host page's
@@ -1176,55 +1188,46 @@ responsibility — they are flagged as *Host responsibility* in `docs/ACR.md`:
 
 &nbsp;
 
-## Testing
+## Self-hosted version
 
-The library is covered by more than 800 unit tests run with **Vitest** through the official Angular 21 builder
-`@angular/build:unit-test`. Vitest is API-compatible with Jest (`vi.fn` / `vi.mock` ↔ `jest.fn` / `jest.mock`) and is
-the recommended runner for Angular 21+ — `jest-preset-angular` does not yet support this Angular version.
-
-### Commands
+Clone this repository and install dependencies:
 
 ```bash
-# Run all tests once (CI-style)
-npm test
-
-# Watch mode for development
-npm test -- --watch
-
-# Coverage report (writes to ./coverage)
-npm test -- --coverage
+npm install
 ```
 
-### Test layout
+Create a gitignored `.env.local` at the repo root with your sandbox credentials, then run the dev demo:
 
-- Component tests live next to the component file (`*.component.spec.ts`).
-- Service tests live next to the service file (`*.service.spec.ts`).
-- Tests use Angular `TestBed` + `HttpClientTestingModule` for the API layer.
+```bash
+API_URL=https://sandbox.quicket.io/api/v1
+API_APP_ID=your_app_id
+API_KEY=your_api_key
+```
 
-### What's covered
+```bash
+npm start
+```
 
-- Main component `JetsSeatMapComponent`: rendering, prop variations, all 18 `@Output`s, `seatJumpTo` change tracking,
-  `componentOverrides`, error paths, multi-deck behaviour.
-- All sub-components (`JetsDeck`, `JetsRow`, `JetsSeat`, `JetsTooltip`, `JetsWing`, `JetsNose`, `JetsTail`,
-  `JetsPlaneBody`, `JetsBulk`, `JetsDeckSelector`, `JetsDeckSeparator`, `JetsDeckExit`, `JetsNotInit`, `JetsNoData`) —
-  smoke + input/output.
-- `JetsSeatMapApiService`: HTTP request shape, authorization scheme, `apiMetadata`, 401 retry, array response merging.
-- `JetsSeatMapService` and `JetsSeatMapPreparerService`: data preparation and selection logic.
+By default, you will see a loading bar — just input your flight parameters and the seatmap will render.
 
-&nbsp;
+Now, you can customize the source code of the library and apply your CSS styles.
 
-## Continuous integration
+Before use, you have to build the lib:
 
-CI runs on pushes and pull requests to the main branches via `.github/workflows/ci.yml`:
+```bash
+npm run build:lib
+```
 
-- **test** job — `npm ci` + `npm test`.
-- **build** job — `npm run build:lib` + `ng build seatmap-demo`.
-- **e2e** job — Playwright tests on the demo app.
+After that, you can publish the library to a new or already existing GitHub repository, or publish it to your NPM account.
 
-Supply-chain and code-quality checks:
+To connect the library to a project, run:
 
-- `.github/workflows/codeql.yml` — Code Scanning (JS/TS) on push, PR and weekly cron.
-- `.github/workflows/scorecard.yml` — OSSF Scorecard analysis, results published to scorecard.dev (see badge at the top).
-- `.github/dependabot.yml` — weekly dependency-update PRs for npm and GitHub Actions.
+```bash
+npm install name-of-your-lib-variation
+```
 
-Secret Scanning and Dependabot security alerts are enabled by GitHub automatically for public repositories.
+or include this string into your `package.json` dependencies if you use the GitHub repo:
+
+```json
+"@seatmaps.com/angular-lib": "git+ssh://git@github.com/path-to-your-repo.git#branch"
+```
